@@ -28,6 +28,12 @@ function nav_icon(string $name): string
         'physio' => '<circle cx="13" cy="4" r="2"/><path d="M13 8l-3 5 3 3v5M10 13l-3 2M13 16l4 2 1 4M9 9l4-1 3 3"/>',
         'inventory' => '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
         'attendance' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 16l2 2 4-4"/>',
+        'queue' => '<path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="2"/>',
+        'exercises' => '<path d="M6.5 6.5v11M17.5 6.5v11M3 9v6M21 9v6M6.5 12h11"/>',
+        'tasks' => '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 12l3 3 5-6"/>',
+        'communications' => '<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/>',
+        'bi' => '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+        'portal' => '<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/>',
     ];
     $p = $paths[$name] ?? $paths['dashboard'];
     return '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $p . '</svg>';
@@ -41,7 +47,13 @@ $navItems = [
     ['doctors', 'Doctors', 'modules/doctors/', 'doctors.view'],
     ['treatments', 'Treatment Plans', 'modules/treatments/', 'treatments.view'],
     ['physio', 'Physio Assessment', 'modules/physio/', 'physio.view'],
-    ['inventory', 'Inventory', 'modules/inventory/', 'inventory.view'],
+    ['queue', 'Patient Queue', 'modules/queue/', 'queue.view'],
+    ['inventory', 'Equipment & Supplies', 'modules/inventory/', 'inventory.view'],
+    ['exercises', 'Exercise Library', 'modules/exercises/', 'exercises.view'],
+    ['tasks', 'Tasks & Announcements', 'modules/tasks/', 'tasks.view'],
+    ['communications', 'Communication Log', 'modules/communications/', 'communications.view'],
+    ['bi', 'Insights (BI)', 'modules/bi/', 'bi.view'],
+    ['portal', 'Patient Portal', 'modules/portal/', 'portal.view'],
     ['attendance', 'Attendance & Leave', 'modules/attendance/', 'attendance.view'],
     ['services', 'Services & Prices', 'modules/services/', 'services.view'],
     ['billing', 'Billing & Payments', 'modules/billing/', 'billing.view'],

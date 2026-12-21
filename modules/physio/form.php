@@ -31,6 +31,10 @@ $plans = q_all(
      WHERE t.clinic_id = ? AND t.status IN ('active','paused') ORDER BY t.id DESC LIMIT 300",
     [$cid]
 );
+$templates = db_table_exists('assessment_templates')
+    ? q_all('SELECT * FROM assessment_templates WHERE clinic_id = ? AND is_active = 1 ORDER BY body_region, name', [$cid])
+    : [];
+$hasTemplateCols = db_column_exists('physio_assessments', 'template_id');
 $errors = [];
 $values = $assessment ?? [
     'patient_id' => $keepPatientId,
@@ -76,6 +80,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Pain scale must be a whole number from 0 to 10.';
     }
     if (!in_array($status, ['active', 'completed', 'discharged', 'paused'], true)) { $errors[] = 'Invalid status.'; }
+    $templateId = (int)($_POST['template_id'] ?? 0);
+    $template = null;
+    if ($templateId > 0) {
+        $template = db_table_exists('assessment_templates')
+            ? q_one('SELECT * FROM assessment_templates WHERE id = ? AND clinic_id = ?', [$templateId, $cid])
+            : null;
+        if (!$template && db_table_exists('assessment_templates')) { $errors[] = 'Selected assessment template was not found.'; }
+    }
+    $bodyRegion = input('body_region');
+    if ($bodyRegion !== '' && !in_array($bodyRegion, body_regions(), true)) { $errors[] = 'Invalid body region.'; }
+    if ($bodyRegion === '' && $template) { $bodyRegion = $template['body_region']; }
+    // Template field values: one "Field: value" per line, length-capped.
+    $templateData = mb_substr(input('template_data'), 0, 5000);
     foreach ([['Chief complaint', input('chief_complaint'), 255], ['Pain location', input('pain_location'), 190],
               ['Pain duration', input('pain_duration'), 120], ['Pain type', input('pain_type'), 120],
               ['Diagnosis', input('diagnosis'), 255]] as [$label, $val, $max]) {
@@ -113,6 +130,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 log_activity('create', 'physio', $id, 'Physio assessment created: ' . input('chief_complaint')
                     . ($pain !== null ? ' (pain ' . $pain . '/10)' : ''));
                 flash('success', 'Physio assessment saved. Record session pain before/after from the assessment page.');
+            }
+            if ($hasTemplateCols && $id) {
+                q('UPDATE physio_assessments SET template_id = ?, body_region = ?, template_data = ?
+                   WHERE id = ? AND clinic_id = ?',
+                    [$templateId ?: null, $bodyRegion ?: null, $templateData ?: null, $id, $cid]);
             }
             redirect('modules/physio/view.php?id=' . $id);
         } catch (Throwable $ex) {
@@ -157,6 +179,20 @@ include dirname(__DIR__, 2) . '/includes/header.php';
                 <?= e($t['patient_name']) ?> — <?= e($t['main_complaint']) ?></option>
             <?php endforeach; ?></select></div>
         <div class="field"><label>Assessment date *</label><input type="date" name="assessment_date" required value="<?= $v('assessment_date') ?>"></div>
+        <div class="field"><label>Body region</label>
+          <select name="body_region"><option value="">— Select region —</option>
+            <?php foreach (body_regions() as $region): ?>
+              <option <?= ($values['body_region'] ?? '') === $region ? 'selected' : '' ?>><?= e($region) ?></option>
+            <?php endforeach; ?></select></div>
+        <?php if ($templates): ?>
+        <div class="field"><label>Assessment template</label>
+          <select name="template_id"><option value="0">— No template —</option>
+            <?php foreach ($templates as $tpl): ?>
+              <option value="<?= (int)$tpl['id'] ?>" <?= (int)($values['template_id'] ?? 0) === (int)$tpl['id'] ? 'selected' : '' ?>>
+                <?= e($tpl['name']) ?> (<?= e($tpl['body_region']) ?>)</option>
+            <?php endforeach; ?></select>
+          <div class="hint">Templates are managed in Exercise Library → Assessment templates.</div></div>
+        <?php endif; ?>
         <div class="field"><label>Review date</label><input type="date" name="review_date" value="<?= $v('review_date') ?>"></div>
         <div class="field"><label>Status</label>
           <select name="status">
@@ -183,6 +219,14 @@ include dirname(__DIR__, 2) . '/includes/header.php';
         <div class="field"><label>Relieving factors</label><textarea name="relieving_factors" rows="2"><?= $v('relieving_factors') ?></textarea></div>
       </div>
     </fieldset>
+
+    <?php if ($templates): ?>
+    <fieldset><legend>Template fields</legend>
+      <div class="field"><label>Template measurements (one “Field: value” per line)</label>
+        <textarea name="template_data" rows="4" placeholder="SLR right (degrees): 45&#10;SLR left (degrees): 70&#10;Slump test: positive right"><?= $v('template_data') ?></textarea>
+        <div class="hint">Use the field names from the selected template so results stay comparable between visits.</div></div>
+    </fieldset>
+    <?php endif; ?>
 
     <fieldset><legend>Examination</legend>
       <div class="form-grid">

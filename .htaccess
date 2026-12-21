@@ -10,12 +10,18 @@ ServerSignature Off
   Header set X-Content-Type-Options "nosniff"
   Header set X-Frame-Options "SAMEORIGIN"
   Header set Referrer-Policy "same-origin"
+  Header unset X-Powered-By
 </IfModule>
 
+# App allows 5 MB documents/photos; stock XAMPP upload_max_filesize is only 2M.
+# (expose_php is PHP_INI_SYSTEM and cannot be set here; X-Powered-By is unset above.)
 <IfModule mod_php.c>
   php_flag display_errors Off
-  php_flag expose_php Off
-  # App allows 5 MB documents/photos; stock XAMPP upload_max_filesize is only 2M.
+  php_value upload_max_filesize 10M
+  php_value post_max_size 12M
+</IfModule>
+<IfModule mod_php7.c>
+  php_flag display_errors Off
   php_value upload_max_filesize 10M
   php_value post_max_size 12M
 </IfModule>

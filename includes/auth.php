@@ -47,10 +47,12 @@ function attempt_login(string $email, string $password): ?string
     $user = q_one('SELECT * FROM users WHERE email = ? LIMIT 1', [$email]);
     if (!$user || !password_verify($password, $user['password_hash'])) {
         log_activity('login_failed', 'auth', null, 'Failed login for ' . $email);
+        record_login_history('failed', $email, $user['id'] ?? null, isset($user['clinic_id']) ? (int)$user['clinic_id'] : null);
         return 'Invalid email or password.';
     }
     if (!(int)$user['is_active']) {
         log_activity('login_blocked', 'auth', $user['id'], 'Inactive account tried to log in: ' . $email);
+        record_login_history('blocked', $email, (int)$user['id'], (int)$user['clinic_id']);
         return 'This account is deactivated. Contact the clinic admin.';
     }
     session_regenerate_id(true);
@@ -66,6 +68,7 @@ function attempt_login(string $email, string $password): ?string
     $_SESSION['last_activity'] = time();
     q('UPDATE users SET last_login_at = NOW() WHERE id = ?', [$user['id']]);
     log_activity('login', 'auth', $user['id'], $user['name'] . ' logged in');
+    record_login_history('success', $email, (int)$user['id'], (int)$user['clinic_id']);
     return null;
 }
 
@@ -74,6 +77,7 @@ function logout_user(): void
     $user = current_user();
     if ($user) {
         log_activity('logout', 'auth', $user['id'], $user['name'] . ' logged out');
+        record_login_history('logout', (string)($user['email'] ?? ''), (int)$user['id'], (int)($user['clinic_id'] ?? clinic_id()));
     }
     $_SESSION = [];
     if (ini_get('session.use_cookies')) {

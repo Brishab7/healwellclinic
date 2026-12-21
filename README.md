@@ -4,21 +4,28 @@ Complete clinic management software for **HealWell Physiotherapy & Sports Rehabi
 (Malepatan, Pokhara-05): patients (timeline, consent, discharge), appointments
 (daily/weekly/monthly calendar, room-conflict checks), doctors, physio assessments
 (pain/ROM/strength/posture/goals, session pain before/after, recovery summary),
-treatment plans, therapy sessions, services/prices, billing with partial payments,
-packages and Cash/eSewa/Khalti/FonePay/bank methods, inventory (medicines/equipment,
-stock ledger, expiry/low-stock alerts, suppliers), attendance & leave, medical
-documents, expenses, staff/salary, reports with CSV exports, notifications,
-activity log and backups. Roles: admin, doctor, receptionist, accountant, lab,
-pharmacist, staff — enforced server-side. Audit + roadmap: see `AUDIT.md`.
+treatment plans, therapy sessions, services/prices, billing with partial/advance
+payments and recorded refunds, packages and Cash/eSewa/Khalti/FonePay/bank methods,
+Equipment & Supplies stock (ledger, expiry/low-stock alerts, suppliers),
+attendance & leave, medical documents, expenses, staff/salary, reports with CSV
+exports, Insights/BI (retention, cancellation/no-show, revenue per patient,
+doctor/room utilization), patient queue, exercise library + assessment templates,
+communication log, staff tasks & announcements, notifications with read/unread,
+login history, activity log and backups. Exactly five roles: admin, doctor,
+receptionist, accountant, staff — enforced server-side. Audit + roadmap: see `AUDIT.md`.
 
 **Technology:** HTML5, CSS3, vanilla JavaScript, PHP (PDO), MySQL. No frameworks,
 no CDN — runs offline on XAMPP and on normal shared hosting.
 Architecture, permissions and roadmap: see `ARCHITECTURE.md` and `AUDIT.md`.
 
-> **Upgrading an existing install (2026-12-21):** back up first (Backup page +
-> `uploads/` folder), then import `database/migration-2026-12-21.sql` once in
-> phpMyAdmin. It only adds tables/columns and widens enums — existing data is
-> untouched. Fresh installs via `setup.php` already include everything.
+> **Upgrading an existing install (2026-12-21 advanced):** back up first (Backup
+> page + `uploads/` folder). If `database/migration-2026-12-21.sql` was never
+> applied, import it first; then import `database/migration-2026-12-21-advanced.sql`
+> once in phpMyAdmin. The advanced migration is additive (new tables/columns,
+> `INSERT IGNORE` defaults) and preserves existing data; any account on a removed
+> legacy role is mapped to **staff** (same login/password, never deleted), and
+> legacy stock categories become **supplies**. Fresh installs via `setup.php`
+> already include everything (schema + seed) and need neither migration.
 Test status: see `TEST-CHECKLIST.md`.
 
 > **Important:** Free hosting (InfinityFree) is for **demo/testing with fictional data only**.
@@ -41,11 +48,11 @@ First things after login:
 - **Services & Prices** — set real prices for the 4 treatments and create packages
   (e.g. “10-Session Package”, sessions included = 10). Prices start unset on purpose;
   only Initial Consultation is NPR 600.
-- **Users & Roles** — create doctor/receptionist/accountant/lab/pharmacist/staff logins.
+- **Users & Roles** — create doctor/receptionist/accountant/staff logins (five roles total with admin).
 - **Doctors** — add the physiotherapist (e.g. Binay Baral), set working days
   (Sun–Fri), and link the doctor login so they see only their own patients.
 - **Settings** — confirm clinic details, hours (Sun–Fri 8 AM–8 PM, Saturday closed),
-  invoice footer.
+  departments/rooms/holidays, cancellation/late/refund policies, invoice footer.
 - Register the first patient and book an appointment.
 
 ## Install on InfinityFree (demo only)
@@ -78,13 +85,15 @@ healwell-clinic-software/
 ├── index.php  setup.php  .htaccess
 ├── assets/css/app.css · assets/js/app.js · assets/images/logo.svg
 ├── config/        config.sample.php · database.php · config.php (created by setup, private)
-├── includes/      bootstrap · auth · permissions · functions · notifications · header · footer
+├── includes/      bootstrap · auth · permissions · functions · clinic_ops · bi · notifications · header · footer
 ├── auth/          login.php · logout.php
-├── modules/       dashboard patients appointments doctors physio treatments sessions
-│                  services billing payments inventory attendance documents expenses
-│                  staff reports notifications activity backups users settings
+├── modules/       dashboard patients appointments queue doctors physio exercises
+│                  treatments sessions services billing payments inventory (Equipment
+│                  & Supplies) attendance documents expenses staff reports bi tasks
+│                  communications portal notifications activity backups users settings
 ├── uploads/       patients/ documents/   (web-denied; files served via authenticated PHP)
-└── database/      schema.sql · seed.sql  (web-denied)
+└── database/      schema.sql · seed.sql · migration-2026-12-21.sql
+                   migration-2026-12-21-advanced.sql  (web-denied)
 ```
 
 ## Everyday use (quick guide)
@@ -96,7 +105,9 @@ healwell-clinic-software/
   record each session (progress % and remaining sessions update automatically) →
   view X-ray/report documents.
 - **Admin/owner:** set prices, manage users/doctors/staff, record expenses and salary,
-  read reports (invoiced vs collected kept separate), download backups, review activity log.
+  read reports (invoiced vs collected kept separate) and Insights/BI, download backups,
+  review activity + login history. **Staff:** Equipment & Supplies stock, queue view, tasks.
+  **Accountant:** billing/expenses/financial reports + BI finance figures, no clinical data.
 - **Package example:** invoice a 10-session package NPR 5,000, receive NPR 2,000 now →
   due NPR 3,000 stays on the invoice; sessions completed/remaining are tracked on the
   treatment plan without re-billing.

@@ -1,5 +1,5 @@
 -- HEALWELL additive migration 2026-12-21
--- Roles (accountant/lab/pharmacist/staff), appointment room, session pain scores,
+-- Roles (accountant/staff added; five roles total), appointment room, session pain scores,
 -- Nepal payment methods (esewa/khalti/fonepay), physio, inventory, attendance/leave,
 -- patient consent/discharge.
 --
@@ -13,7 +13,7 @@
 -- contains everything, duplicate-column errors are ignored there).
 SET NAMES utf8mb4;
 
-ALTER TABLE users MODIFY role ENUM('admin','doctor','receptionist','accountant','lab','pharmacist','staff') NOT NULL DEFAULT 'receptionist';
+ALTER TABLE users MODIFY role ENUM('admin','doctor','receptionist','accountant','staff') NOT NULL DEFAULT 'receptionist';
 
 ALTER TABLE appointments ADD COLUMN room VARCHAR(80) NULL AFTER type;
 ALTER TABLE appointments ADD KEY idx_appt_room (clinic_id, appointment_date, room);
@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   supplier_id INT UNSIGNED NULL,
   name VARCHAR(190) NOT NULL,
   sku VARCHAR(80) NULL,
-  category ENUM('medicine','equipment','consumable','other') NOT NULL DEFAULT 'medicine',
+  category ENUM('equipment','supplies') NOT NULL DEFAULT 'equipment',
   unit VARCHAR(40) NOT NULL DEFAULT 'pcs',
   quantity DECIMAL(12,2) NOT NULL DEFAULT 0,
   reorder_level DECIMAL(12,2) NOT NULL DEFAULT 0,

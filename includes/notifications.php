@@ -1,5 +1,6 @@
 <?php
-// Internal notification centre: derived live from real data (no dummy notifications).
+// Internal notification centre: derived live from real data (no dummy notifications),
+// plus persistent per-user notifications with read/unread state (user_notifications).
 // SMS/WhatsApp delivery is Phase 3 and needs a real provider — nothing here claims messages were sent.
 
 function notifications_list(int $limit = 30): array
@@ -84,7 +85,7 @@ function notifications_list(int $limit = 30): array
             $low = (int)q_val('SELECT COUNT(*) FROM inventory_items WHERE clinic_id = ? AND is_active = 1 AND quantity <= reorder_level', [$cid]);
             if ($low > 0) {
                 $items[] = ['type' => 'warning', 'title' => 'Low stock: ' . $low . ' item(s)',
-                    'body' => 'At/below reorder level — check Inventory', 'link' => 'modules/inventory/?filter=low', 'sort' => '8low'];
+                    'body' => 'At/below reorder level — check Equipment & Supplies', 'link' => 'modules/inventory/?filter=low', 'sort' => '8low'];
             }
             $expired = (int)q_val('SELECT COUNT(*) FROM inventory_items WHERE clinic_id = ? AND is_active = 1 AND expiry_date < CURDATE() AND quantity > 0', [$cid]);
             if ($expired > 0) {
@@ -97,7 +98,7 @@ function notifications_list(int $limit = 30): array
                     'body' => 'Plan use/reorder before expiry', 'link' => 'modules/inventory/?filter=expiring', 'sort' => '8expiring'];
             }
         } catch (Throwable $ex) {
-            // Pre-migration install: inventory alerts simply do not appear.
+            // Pre-migration install: stock alerts simply do not appear.
         }
     }
 
@@ -133,6 +134,16 @@ function notifications_list(int $limit = 30): array
         }
     }
 
+    $openTasks = my_open_tasks_count();
+    if ($openTasks > 0) {
+        $items[] = ['type' => 'info', 'title' => 'Open tasks for you: ' . $openTasks,
+            'body' => 'Assigned to you or your role', 'link' => 'modules/tasks/', 'sort' => '7tasks'];
+    }
+    foreach (active_announcements(3) as $ann) {
+        $items[] = ['type' => 'info', 'title' => 'Announcement: ' . $ann['title'],
+            'body' => mb_substr(strip_tags((string)$ann['body']), 0, 120), 'link' => 'modules/tasks/', 'sort' => '6ann' . $ann['id']];
+    }
+
     usort($items, function ($a, $b) {
         return strcmp($a['sort'], $b['sort']);
     });
@@ -142,7 +153,7 @@ function notifications_list(int $limit = 30): array
 function notifications_count(): int
 {
     try {
-        return count(notifications_list(50));
+        return count(notifications_list(50)) + unread_notifications_count();
     } catch (Throwable $ex) {
         return 0;
     }

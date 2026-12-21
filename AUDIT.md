@@ -23,7 +23,7 @@ statements throughout, vanilla JS/CSS, works offline on XAMPP/shared hosting:
 | Doctors / Staff / Services | Doctor records with working days/hours + linked login; staff records with salary; services/packages with price + sessions included. |
 | Treatment plans & sessions | Plans with progress %, session recording that auto-completes/reopens plans, package value bought vs sessions used. |
 | Billing | Invoices with items, discount %, tax %, partial/advance payments, duplicate-submit tokens, row-locked payment recording (no overpay race), cancel/refund (admin, history preserved), letterhead bill print, receipts with balance-as-of-receipt. Payment methods: cash/bank/wallet/qr/other. |
-| Documents | X-ray/MRI/CT/lab/prescription uploads, web-denied storage, authenticated download/preview, doctor scoping. |
+| Documents | X-ray/MRI/CT/report/prescription uploads, web-denied storage, authenticated download/preview, doctor scoping. |
 | Expenses | Categories, salary payments linked to staff, edit/delete. |
 | Reports | Date range, invoiced vs collected kept separate, daily collection, service revenue, outstanding ageing, patient trend, appointment performance, doctor workload, peak hours, CSV export (daily/services/outstanding), print. Admin only. |
 | Dashboard & notifications | Role-aware stats/charts; notifications derived live from real data (appointments, dues, follow-ups) — honestly labelled, no fake SMS. |
@@ -38,13 +38,14 @@ free-hosting warnings, seed data with no invented prices.
 
 ## 2. What was missing
 
-- **Roles** for accountant, lab, pharmacist and general staff — everyone was
-  admin/doctor/receptionist, so finance/stock work forced over-privileged logins. **[fixed]**
+- **Roles** for accountant and general staff — everyone was
+  admin/doctor/receptionist, so finance/stock work forced over-privileged logins.
+  **[fixed — exactly five roles: admin, doctor, receptionist, accountant, staff]**
 - **Structured physio assessment** — pain scale/location/duration, ROM, strength,
   posture, special tests, diagnosis, goals, treatment plan, session pain
   before/after and a recovery summary. Only free-text plan/session notes existed. **[fixed]**
-- **Inventory** — medicines/equipment/consumables, stock in/out ledger, batch,
-  expiry and low-stock alerts, suppliers. **[fixed]**
+- **Equipment & Supplies** — equipment/supplies only, stock in/out ledger, batch,
+  expiry and low-stock alerts, suppliers; admin + staff only. **[fixed]**
 - **Attendance & leave** — daily marking, check-in/out, monthly summary, leave
   request/approval. **[fixed]**
 - **Appointment rooms** — no room field, so room double-booking was invisible;
@@ -58,9 +59,9 @@ free-hosting warnings, seed data with no invented prices.
 - **Patient timeline, consent and discharge** records/prints. **[fixed]**
 - **Theme/branding settings** — brand name/tagline, colours, default theme,
   clinic rooms, consent wording. **[fixed]**
-- Still missing (roadmap §6): SMS/WhatsApp reminders, online booking approval
-  inbox UI, patient portal, lab test orders/results, pharmacy dispensing linked
-  to invoices, payroll calculation, multi-clinic SaaS billing, API.
+- Still missing (roadmap §6): SMS/WhatsApp sending (communication log exists;
+  no provider), online booking approval inbox UI, patient portal login (staff
+  preview/readiness page exists), payroll calculation, multi-clinic SaaS billing, API.
 
 ## 3. UI/UX problems found
 
@@ -75,10 +76,13 @@ free-hosting warnings, seed data with no invented prices.
 4. **Dashboard shows the same widgets to every role**; new roles would have hit
    403s from "+ New appointment" and seen schedule/service data they should not.
    **[fixed — actions/widgets now permission-gated]** A role-specific dashboard
-   (accountant: collections/dues; pharmacist: stock alerts) would be better. **P2**
-5. **Notifications have no read/dismiss state** and recompute from source data;
-   the badge can never reach zero while any due exists. Acceptable, but a
-   "snooze" would help. **P3**
+   (accountant: collections/dues; staff: stock alerts) would be better. **P2**
+   Advanced pass added a BI strip (retention/cancel/no-show/avg revenue) for
+   admin/accountant/doctor and announcements/tasks on the dashboard.
+5. **Notifications**: derived live alerts still recompute from source data (badge
+   cannot reach zero while a due exists), but persistent per-user notifications
+   with read/unread + mark-all-read were added in the advanced pass. A "snooze"
+   for derived alerts would still help. **P3**
 6. **Forms lose scroll position / no inline field errors** — errors render as a
    list at the top; on long forms (patient, physio) the user must hunt.
    Values are preserved, which is the important part. **P3**
@@ -96,7 +100,7 @@ free-hosting warnings, seed data with no invented prices.
 ## 4. Functional problems / risks found
 
 1. **Documents and expenses are hard-deleted** (`DELETE FROM documents/expenses`),
-   unlike patients/invoices. A deleted lab report or expense leaves only an
+   unlike patients/invoices. A deleted report or expense leaves only an
    activity-log line. → Soft-delete (`deleted_at`, `deleted_by`) + admin restore. **P1**
 2. **Backup builds the entire SQL dump in memory** (`modules/backups/index.php`)
    and loads every table fully. Fine at current size; will OOM/time-out as
@@ -138,7 +142,7 @@ enum widening, `ADD COLUMN`, `ADD KEY`, `CREATE TABLE IF NOT EXISTS`,
 tolerantly (ignores duplicate-column/key errors) so fresh and retried installs
 both work:
 
-- `users.role` += `accountant, lab, pharmacist, staff`.
+- `users.role` += `accountant, staff` (five roles total).
 - `appointments.room` + `(clinic_id, appointment_date, room)` index for room-conflict checks.
 - `therapy_sessions.pain_before/pain_after` (0–10).
 - `payments.method` / `expenses.method` += `esewa, khalti, fonepay` (legacy `wallet/qr` kept so old rows stay valid).
@@ -157,11 +161,12 @@ Recommended next DB steps (not in this migration, in priority order):
 3. `staff.user_id` linking UI + unique key `(clinic_id, user_id)` — P2.
 4. Normalised `phone_normalized` column on patients (generated/indexed) once
    patient count makes PHP-side candidate matching slow — P2.
-5. `inventory_batches` child table if the same medicine needs multiple
+5. `inventory_batches` child table if the same supply item needs multiple
    batches/expiries tracked separately (today: one batch/expiry per item row;
    workaround is one item row per batch) — P2.
-6. `notifications` table with read state if derived notifications outgrow
-   their usefulness; `message_log` before any SMS/WhatsApp sending — P2/P3.
+6. ~~`notifications` table with read state; `message_log`~~ — done in the
+   advanced pass (`user_notifications`, `communication_logs`); a real sending
+   provider + consent/opt-out is still required before any SMS/WhatsApp.
 7. Partition/archival strategy for `activity_logs` and `inventory_transactions`
    (both append-only and unbounded) — P3.
 8. Before multi-clinic SaaS: enforce `clinic_id` in every query via a test
@@ -195,8 +200,7 @@ apply the migration before using the new methods.
 **P2 — depth**
 - Doctor-safe operational reports page; read-audit for clinical views.
 - Staff↔user linking + self-service attendance/leave.
-- Inventory batches table; pharmacy dispensing from invoice items (stock-out on sale).
-- Lab orders/results module for the lab role (today lab = documents + stock).
+- Equipment/supplies batches table; stock-out of supplies from invoice items.
 - Shared print-header include; grouped sidebar.
 
 **P3 — scale/SaaS**
@@ -216,7 +220,8 @@ Before trusting it with clinic data, on XAMPP:
    `database/migration-2026-12-21.sql`, confirm old patients/invoices intact.
 3. Create one user per new role; verify each sees only its permitted areas
    (especially: accountant cannot cancel invoices or see clinical notes;
-   lab/pharmacist/staff cannot see billing or clinical data).
+   staff cannot see billing or clinical data; accountant cannot see clinical
+   data; only admin + staff can open Equipment & Supplies).
 4. Book two overlapping appointments in the same room → second must be blocked;
    different room / cancelled first booking → must succeed.
 5. Physio: assessment → sessions with pain before/after → recovery summary + print.
@@ -229,3 +234,81 @@ Before trusting it with clinic data, on XAMPP:
 9. Reports: every CSV opens cleanly in Excel/LibreOffice for a chosen date range.
 10. Patient duplicate warning with `+977…` vs `98…` formats; consent + discharge
     record and print; timeline shows events per role.
+
+---
+
+## 8. Advanced upgrade (2026-12-21, second pass)
+
+Scope: PHP/MySQL app only (`modules/`, `includes/`, `database/`, docs). The
+static `demo/` was not touched. PHP/MySQL remain unavailable in the build VM,
+so this pass also received **static checks only** (see TEST-CHECKLIST.md).
+
+**Roles & stock (critical change).** Exactly five roles everywhere —
+`admin, doctor, receptionist, accountant, staff` — in `includes/permissions.php`,
+Users module, navigation, `database/schema.sql`, both migrations and docs.
+Equipment & Supplies replaces the old stock module label; categories are
+`equipment` / `supplies` only, view + manage restricted to **admin + staff**
+(the reports CSV export for stock is likewise admin + staff). Document
+category `report` replaces the old report category value.
+`database/migration-2026-12-21-advanced.sql` is additive and data-preserving:
+legacy-role accounts are mapped to `staff` (same login/password, never
+deleted), legacy stock categories become `supplies`, then the three enums are
+narrowed. Nothing is dropped. Run order on an existing install: backup →
+`migration-2026-12-21.sql` (only if never applied) → advanced migration.
+Fresh installs get everything from `schema.sql` + `seed.sql`.
+
+**New backend depth.**
+- **BI** (`includes/bi.php`, `modules/bi/`, dashboard strip): retention/repeat
+  rate, cancellation + no-show rates, completion rate, collected/invoiced/
+  collection rate, average revenue per paying patient, advances, refunds,
+  outstanding, doctor utilization (booked vs working-hours minutes) and room
+  utilization (booked vs clinic-open minutes), average physio pain drop.
+  Definitions are documented in code and on the page. Doctor sees own
+  operational figures only; finance figures require `finance.summary`.
+- **Clinic settings**: departments, rooms (structured table now feeds booking
+  room list + utilization; comma setting remains the pre-migration fallback),
+  holidays (closed holidays block new bookings), cancellation/late/refund
+  policies, portal welcome note + preview toggle.
+- **Login history** (`login_history` + hooks in `includes/auth.php` for
+  success/failed/blocked/logout; shown to admin in Activity Log) alongside the
+  existing activity log. Passwords are never recorded. Throttling/lockout is
+  still P1 before public hosting — history makes it implementable.
+- **Clinical depth**: assessment templates (name, body region, field list,
+  instructions) + `template_id`/`body_region`/`template_data` on assessments;
+  session sets/reps/duration/intensity/equipment + optional exercise-library
+  link on both therapy and physio sessions; exercise library CRUD with body
+  region, default dose, intensity, equipment, precautions (seeded examples).
+- **Queue** (`modules/queue/`): not-arrived → waiting (token issued) → called
+  → in-room → in-treatment → completed, plus left/no-show; queue changes sync
+  appointment status and vice versa. Doctor manages own queue only.
+- **Communication log**: channel/direction/subject/message per patient,
+  doctor-scoped. Logging only — it never claims SMS/WhatsApp delivery.
+- **Refunds / advances**: `payments.payment_type`
+  (`payment`/`advance`/`refund`/`adjustment`). Advance selectable on invoice
+  creation and payment receipt; admin refund records a negative payment row
+  capped at amount paid, with method/reference/reason, recomputing paid/due
+  (fully refunded → status `refunded`). Legacy mark-refunded status action kept.
+- **Tasks & announcements**: assign to a user or a role, priority, due date,
+  overdue flag, assignee status updates, audience-scoped announcements with
+  pinning and date windows; both create persistent notifications.
+- **Notifications**: persistent `user_notifications` with read/unread,
+  mark-one/mark-all-read, unread count in the badge, plus the existing derived
+  live alerts (now also open tasks + announcements).
+- **Patient portal**: staff preview/readiness page (`modules/portal/`) showing
+  exactly what a patient would see (upcoming appointments, balance, home
+  exercise) and per-patient `portal_status` tracking. **No patient login yet**
+  by design — that needs separate patient credentials, consent wording,
+  password reset and HTTPS hosting; nothing is faked.
+
+**Pre-migration behaviour.** New code probes tables/columns
+(`db_table_exists`/`db_column_exists`) and degrades with a clear
+"import the advanced migration" message; core booking/billing/clinical flows
+keep working before the migration. Apply the migration together with the code
+anyway: refund rows, the new modules, and the new Equipment/Supplies +
+document-report category values require it.
+
+**Still open:** login throttling, soft-delete for documents/expenses,
+search-as-you-type patient picker, streaming backup, real SMS/WhatsApp
+provider, online-booking approval inbox, patient portal login, payroll,
+multi-clinic SaaS. Verify on XAMPP with the advanced section of
+TEST-CHECKLIST.md before real patient data.

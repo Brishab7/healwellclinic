@@ -9,7 +9,81 @@ $keys = ['clinic_name', 'clinic_address', 'clinic_phone', 'clinic_mobile', 'clin
     // 2026-12-21: billing configuration, rooms, theme/branding, consent text.
     'default_discount_percent', 'max_discount_percent', 'tax_label', 'default_payment_method',
     'clinic_rooms', 'brand_name', 'brand_tagline', 'brand_primary_color', 'brand_accent_color',
-    'theme_default', 'consent_text'];
+    'theme_default', 'consent_text',
+    // 2026-12-21 advanced: policies + patient-portal note (departments/rooms/holidays are tables below).
+    'cancellation_policy', 'late_policy', 'refund_policy', 'portal_welcome_note'];
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && input('action') !== '') {
+    // Departments / rooms / holidays CRUD (tables from the advanced migration).
+    verify_csrf();
+    $action = input('action');
+    $needTable = ['add_department' => 'clinic_departments', 'toggle_department' => 'clinic_departments',
+        'add_room' => 'clinic_rooms', 'toggle_room' => 'clinic_rooms',
+        'add_holiday' => 'clinic_holidays', 'delete_holiday' => 'clinic_holidays'][$action] ?? null;
+    if ($needTable === null) {
+        flash('error', 'Unknown settings action.');
+        redirect('modules/settings/');
+    }
+    if (!db_table_exists($needTable)) {
+        flash('error', 'That table is not installed yet. Import database/migration-2026-12-21-advanced.sql first (backup before).');
+        redirect('modules/settings/');
+    }
+    if ($action === 'add_department') {
+        $name = input('department_name');
+        if ($name === '' || too_long('Department name', $name, 120)) {
+            flash('error', 'Enter a department name (max 120 characters).');
+        } elseif (q_one('SELECT id FROM clinic_departments WHERE clinic_id = ? AND name = ?', [$cid, $name])) {
+            flash('error', 'That department already exists.');
+        } else {
+            q('INSERT INTO clinic_departments (clinic_id, name, description) VALUES (?, ?, ?)',
+                [$cid, $name, input('department_description') ?: null]);
+            log_activity('create', 'settings', (int)db()->lastInsertId(), 'Department added: ' . $name);
+            flash('success', 'Department added: ' . $name);
+        }
+    } elseif ($action === 'toggle_department') {
+        q('UPDATE clinic_departments SET is_active = 1 - is_active WHERE id = ? AND clinic_id = ?',
+            [(int)($_POST['id'] ?? 0), $cid]);
+        flash('success', 'Department visibility updated.');
+    } elseif ($action === 'add_room') {
+        $name = input('room_name');
+        $deptId = (int)($_POST['department_id'] ?? 0);
+        $capacity = max(1, min(100, (int)($_POST['capacity'] ?? 1)));
+        if ($name === '' || too_long('Room name', $name, 80)) {
+            flash('error', 'Enter a room name (max 80 characters).');
+        } elseif ($deptId > 0 && !q_one('SELECT id FROM clinic_departments WHERE id = ? AND clinic_id = ?', [$deptId, $cid])) {
+            flash('error', 'Selected department was not found.');
+        } elseif (q_one('SELECT id FROM clinic_rooms WHERE clinic_id = ? AND name = ?', [$cid, $name])) {
+            flash('error', 'That room already exists.');
+        } else {
+            q('INSERT INTO clinic_rooms (clinic_id, department_id, name, capacity) VALUES (?, ?, ?, ?)',
+                [$cid, $deptId ?: null, $name, $capacity]);
+            log_activity('create', 'settings', (int)db()->lastInsertId(), 'Room added: ' . $name);
+            flash('success', 'Room added: ' . $name . ' (now used in appointment booking).');
+        }
+    } elseif ($action === 'toggle_room') {
+        q('UPDATE clinic_rooms SET is_active = 1 - is_active WHERE id = ? AND clinic_id = ?',
+            [(int)($_POST['id'] ?? 0), $cid]);
+        flash('success', 'Room visibility updated.');
+    } elseif ($action === 'add_holiday') {
+        $date = input('holiday_date');
+        $name = input('holiday_name');
+        if (!valid_date($date) || $name === '' || too_long('Holiday name', $name, 120)) {
+            flash('error', 'Enter a valid holiday date and name.');
+        } else {
+            q('INSERT INTO clinic_holidays (clinic_id, holiday_date, name, is_closed) VALUES (?, ?, ?, ?)
+               ON DUPLICATE KEY UPDATE name = VALUES(name), is_closed = VALUES(is_closed)',
+                [$cid, $date, $name, !empty($_POST['is_closed']) ? 1 : 0]);
+            log_activity('create', 'settings', null, 'Holiday saved: ' . $date . ' ' . $name);
+            flash('success', 'Holiday saved: ' . fmt_date($date) . ' — ' . $name
+                . (!empty($_POST['is_closed']) ? ' (clinic closed, bookings blocked)' : ' (note only)'));
+        }
+    } elseif ($action === 'delete_holiday') {
+        q('DELETE FROM clinic_holidays WHERE id = ? AND clinic_id = ?', [(int)($_POST['id'] ?? 0), $cid]);
+        log_activity('delete', 'settings', (int)($_POST['id'] ?? 0), 'Holiday removed');
+        flash('success', 'Holiday removed.');
+    }
+    redirect('modules/settings/');
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -84,6 +158,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         q('INSERT INTO settings (clinic_id, setting_key, setting_value) VALUES (?, ?, ?)
            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
             [$cid, 'tax_enabled', !empty($_POST['tax_enabled']) ? '1' : '0']);
+        q('INSERT INTO settings (clinic_id, setting_key, setting_value) VALUES (?, ?, ?)
+           ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
+            [$cid, 'portal_enabled', !empty($_POST['portal_enabled']) ? '1' : '0']);
         // Keep the Initial Consultation service price in sync with the fee setting.
         q("UPDATE services SET price=? WHERE clinic_id=? AND name='Initial Consultation'",
             [(float)input('consultation_fee'), $cid]);
@@ -110,8 +187,17 @@ $closed = $isPost
 $sv = function (string $key, string $default = '') use ($isPost) {
     return $isPost ? input($key) : setting($key, $default);
 };
+$departments = db_table_exists('clinic_departments')
+    ? q_all('SELECT * FROM clinic_departments WHERE clinic_id = ? ORDER BY name', [$cid]) : [];
+$roomsList = db_table_exists('clinic_rooms')
+    ? q_all('SELECT r.*, d.name AS department_name FROM clinic_rooms r
+             LEFT JOIN clinic_departments d ON d.id = r.department_id
+             WHERE r.clinic_id = ? ORDER BY r.name', [$cid]) : [];
+$holidays = db_table_exists('clinic_holidays')
+    ? q_all('SELECT * FROM clinic_holidays WHERE clinic_id = ? ORDER BY holiday_date', [$cid]) : [];
+$opsInstalled = db_table_exists('clinic_departments') && db_table_exists('clinic_rooms') && db_table_exists('clinic_holidays');
 $pageTitle = 'Clinic Settings';
-$pageSubtitle = 'Clinic identity, working hours and invoice configuration · Admin only';
+$pageSubtitle = 'Clinic identity, hours, departments/rooms/holidays, policies and invoice configuration · Admin only';
 $activeNav = 'settings';
 include dirname(__DIR__, 2) . '/includes/header.php';
 ?>
@@ -200,6 +286,21 @@ include dirname(__DIR__, 2) . '/includes/header.php';
           <div class="hint">Each user can still toggle light/dark in the top bar; their choice is remembered.</div></div>
       </div>
     </fieldset>
+    <fieldset><legend>Policies &amp; patient portal note</legend>
+      <div class="form-grid">
+        <div class="field"><label>Cancellation policy</label>
+          <textarea name="cancellation_policy" rows="2" placeholder="e.g. Please cancel at least 4 hours before your appointment."><?= e($sv('cancellation_policy')) ?></textarea></div>
+        <div class="field"><label>Late-arrival policy</label>
+          <textarea name="late_policy" rows="2" placeholder="e.g. Arriving 15+ minutes late may shorten or reschedule your session."><?= e($sv('late_policy')) ?></textarea></div>
+        <div class="field"><label>Refund policy</label>
+          <textarea name="refund_policy" rows="2" placeholder="e.g. Unused package sessions are refundable within 30 days, admin approval required."><?= e($sv('refund_policy')) ?></textarea></div>
+        <div class="field"><label>Patient portal welcome note</label>
+          <textarea name="portal_welcome_note" rows="2"><?= e($sv('portal_welcome_note', 'Welcome to HealWell. Your appointments, balance and home exercises will appear here.')) ?></textarea></div>
+      </div>
+      <label class="checkline mb"><input type="checkbox" name="portal_enabled" value="1"
+        <?= ($isPost ? !empty($_POST['portal_enabled']) : setting('portal_enabled', '0') === '1') ? 'checked' : '' ?>>
+        Patient portal preview enabled (staff preview only — patient login is not live yet)</label>
+    </fieldset>
     <fieldset><legend>Patient consent text</legend>
       <div class="field"><label>Default consent wording (printed on consent form)</label>
         <textarea name="consent_text" rows="3"><?= e($sv('consent_text', 'I consent to physiotherapy assessment and treatment at HealWell, and to my clinical records being stored securely by the clinic for my care.')) ?></textarea></div>
@@ -207,4 +308,80 @@ include dirname(__DIR__, 2) . '/includes/header.php';
     <div class="form-actions"><button class="btn btn-primary" type="submit">Save settings</button></div>
   </div>
 </form>
+
+<div class="card">
+  <h2>Departments, rooms &amp; holidays</h2>
+  <?php if (!$opsInstalled): ?>
+    <div class="alert alert-warning">These tables are not installed yet. Import
+    <code>database/migration-2026-12-21-advanced.sql</code> (backup first), then reload.
+    Until then, the comma-separated Clinic rooms setting above is used.</div>
+  <?php else: ?>
+  <div class="grid-2">
+    <div>
+      <h3>Departments</h3>
+      <?php if ($departments): ?><ul class="list-rows">
+        <?php foreach ($departments as $d): ?>
+        <li><span><strong><?= e($d['name']) ?></strong> <?= $d['is_active'] ? '' : status_badge('inactive') ?>
+          <?php if ($d['description']): ?><br><span class="muted small"><?= e($d['description']) ?></span><?php endif; ?></span>
+          <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="toggle_department">
+            <input type="hidden" name="id" value="<?= (int)$d['id'] ?>">
+            <button class="btn btn-sm btn-ghost" type="submit"><?= $d['is_active'] ? 'Hide' : 'Show' ?></button></form></li>
+        <?php endforeach; ?></ul><?php endif; ?>
+      <form method="post" data-guard-submit>
+        <?= csrf_field() ?><input type="hidden" name="action" value="add_department">
+        <div class="field"><label>New department</label><input name="department_name" maxlength="120" placeholder="e.g. Physiotherapy / Sports Rehab"></div>
+        <div class="field"><label>Description</label><input name="department_description" maxlength="255"></div>
+        <button class="btn btn-primary" type="submit">Add department</button>
+      </form>
+
+      <h3 class="mt">Rooms</h3>
+      <p class="muted small">Active rooms here replace the comma-separated list in booking and room-utilization reports.</p>
+      <?php if ($roomsList): ?><ul class="list-rows">
+        <?php foreach ($roomsList as $r): ?>
+        <li><span><strong><?= e($r['name']) ?></strong> <?= $r['is_active'] ? '' : status_badge('inactive') ?><br>
+          <span class="muted small"><?= e($r['department_name'] ?: 'No department') ?> · capacity <?= (int)$r['capacity'] ?></span></span>
+          <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="toggle_room">
+            <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
+            <button class="btn btn-sm btn-ghost" type="submit"><?= $r['is_active'] ? 'Hide' : 'Show' ?></button></form></li>
+        <?php endforeach; ?></ul><?php endif; ?>
+      <form method="post" data-guard-submit>
+        <?= csrf_field() ?><input type="hidden" name="action" value="add_room">
+        <div class="form-grid">
+          <div class="field"><label>New room</label><input name="room_name" maxlength="80" placeholder="e.g. Room 1 / Gym Area"></div>
+          <div class="field"><label>Department</label>
+            <select name="department_id"><option value="0">— None —</option>
+              <?php foreach ($departments as $d): ?>
+                <option value="<?= (int)$d['id'] ?>"><?= e($d['name']) ?></option>
+              <?php endforeach; ?></select></div>
+          <div class="field"><label>Capacity</label><input type="number" name="capacity" min="1" max="100" value="1"></div>
+        </div>
+        <button class="btn btn-primary" type="submit">Add room</button>
+      </form>
+    </div>
+
+    <div>
+      <h3>Holidays</h3>
+      <p class="muted small">Closed holidays block new bookings on that date (existing appointments stay untouched).</p>
+      <?php if ($holidays): ?><ul class="list-rows">
+        <?php foreach ($holidays as $h): ?>
+        <li><span><strong><?= e(fmt_date($h['holiday_date'])) ?></strong> — <?= e($h['name']) ?>
+          <?= $h['is_closed'] ? '<span class="badge badge-danger">Closed</span>' : '<span class="badge badge-muted">Note only</span>' ?></span>
+          <form method="post" data-confirm="Remove this holiday?"><?= csrf_field() ?>
+            <input type="hidden" name="action" value="delete_holiday">
+            <input type="hidden" name="id" value="<?= (int)$h['id'] ?>">
+            <button class="btn btn-sm btn-ghost" type="submit">Remove</button></form></li>
+        <?php endforeach; ?></ul><?php endif; ?>
+      <form method="post" data-guard-submit>
+        <?= csrf_field() ?><input type="hidden" name="action" value="add_holiday">
+        <div class="form-grid">
+          <div class="field"><label>Date</label><input type="date" name="holiday_date" required></div>
+          <div class="field"><label>Name</label><input name="holiday_name" maxlength="120" placeholder="e.g. Dashain / Tihar / New Year"></div>
+        </div>
+        <label class="checkline mb"><input type="checkbox" name="is_closed" value="1" checked> Clinic closed (block bookings)</label>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Save holiday</button></div>
+      </form>
+    </div>
+  </div>
+  <?php endif; ?>
+</div>
 <?php include dirname(__DIR__, 2) . '/includes/footer.php'; ?>

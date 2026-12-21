@@ -39,6 +39,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = $label . ' must be a whole number from 0 to 10.';
         }
     }
+    $sets = input('exercise_sets') === '' ? null : (int)input('exercise_sets');
+    $reps = input('exercise_reps') === '' ? null : (int)input('exercise_reps');
+    $doseDuration = input('duration_min') === '' ? null : (int)input('duration_min');
+    $intensity = input('intensity');
+    $exerciseId = (int)($_POST['exercise_id'] ?? 0);
+    foreach ([['Sets', $sets, 50], ['Reps', $reps, 500], ['Duration (min)', $doseDuration, 600]] as [$label, $val, $max]) {
+        if ($val !== null && ($val < 0 || $val > $max)) { $errors[] = $label . ' must be 0–' . $max . '.'; }
+    }
+    if ($intensity !== '' && !in_array($intensity, ['low', 'moderate', 'high'], true)) { $errors[] = 'Invalid intensity.'; }
+    if (($lenErr = too_long('Equipment used', input('equipment_used'), 255))) { $errors[] = $lenErr; }
     if (!$errors) {
         try {
             q('INSERT INTO physio_sessions (clinic_id, assessment_id, patient_id, session_date, pain_before, pain_after,
@@ -48,6 +58,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  input('therapy_performed') ?: null, input('rom_progress') ?: null,
                  input('strength_progress') ?: null, input('progress_notes') ?: null,
                  input('home_exercise') ?: null, $next ?: null, $user['id']]);
+            if (db_column_exists('physio_sessions', 'exercise_sets')) {
+                $newSessionId = (int)db()->lastInsertId();
+                $validExercise = $exerciseId > 0 && db_table_exists('exercise_library')
+                    && q_one('SELECT id FROM exercise_library WHERE id = ? AND clinic_id = ?', [$exerciseId, $cid]);
+                q('UPDATE physio_sessions SET exercise_sets = ?, exercise_reps = ?, duration_min = ?,
+                     intensity = ?, equipment_used = ?, exercise_id = ? WHERE id = ? AND clinic_id = ?',
+                    [$sets, $reps, $doseDuration, $intensity ?: null, input('equipment_used') ?: null,
+                     $validExercise ? $exerciseId : null, $newSessionId, $cid]);
+            }
             log_activity('create', 'physio', $id, 'Physio session recorded for ' . $assessment['patient_name']
                 . ' (pain ' . ($painBefore ?? '—') . ' → ' . ($painAfter ?? '—') . ')');
             flash('success', 'Physio session recorded.');
@@ -117,6 +136,12 @@ include dirname(__DIR__, 2) . '/includes/header.php';
     <div><dt>Patient</dt><dd><a href="<?= e(url('modules/patients/view.php?id=' . $assessment['patient_id'])) ?>"><?= e($assessment['patient_name']) ?></a> · <?= e($assessment['phone']) ?></dd></div>
     <div><dt>Physiotherapist</dt><dd><?= e($assessment['doctor_name'] ?: '—') ?></dd></div>
     <div><dt>Chief complaint</dt><dd><?= e($assessment['chief_complaint']) ?></dd></div>
+    <?php if (!empty($assessment['body_region'])): ?>
+    <div><dt>Body region</dt><dd><?= e($assessment['body_region']) ?></dd></div>
+    <?php endif; ?>
+    <?php if (!empty($assessment['template_data'])): ?>
+    <div><dt>Template measurements</dt><dd><?= nl2br(e($assessment['template_data'])) ?></dd></div>
+    <?php endif; ?>
     <div><dt>Pain location / duration / type</dt><dd><?= e(trim(($assessment['pain_location'] ?: '—') . ' · ' . ($assessment['pain_duration'] ?: '—') . ' · ' . ($assessment['pain_type'] ?: '—'))) ?></dd></div>
     <div><dt>Aggravating factors</dt><dd><?= nl2br(e($assessment['aggravating_factors'] ?: '—')) ?></dd></div>
     <div><dt>Relieving factors</dt><dd><?= nl2br(e($assessment['relieving_factors'] ?: '—')) ?></dd></div>
@@ -151,7 +176,14 @@ include dirname(__DIR__, 2) . '/includes/header.php';
             <?php if ($s['rom_progress']): ?><br><span class="muted small">ROM: <?= e($s['rom_progress']) ?></span><?php endif; ?>
             <?php if ($s['strength_progress']): ?><br><span class="muted small">Strength: <?= e($s['strength_progress']) ?></span><?php endif; ?>
             <?php if ($s['progress_notes']): ?><br><span class="muted small"><?= e($s['progress_notes']) ?></span><?php endif; ?>
-            <?php if ($s['home_exercise']): ?><br><span class="muted small">Home: <?= e($s['home_exercise']) ?></span><?php endif; ?></td>
+            <?php if ($s['home_exercise']): ?><br><span class="muted small">Home: <?= e($s['home_exercise']) ?></span><?php endif; ?>
+            <?php if (!empty($s['exercise_sets']) || !empty($s['exercise_reps']) || !empty($s['duration_min'])): ?>
+              <br><span class="muted small">Dose: <?= !empty($s['exercise_sets']) ? (int)$s['exercise_sets'] . ' sets' : '' ?>
+              <?= !empty($s['exercise_reps']) ? '× ' . (int)$s['exercise_reps'] . ' reps' : '' ?>
+              <?= !empty($s['duration_min']) ? '· ' . (int)$s['duration_min'] . ' min' : '' ?>
+              <?= !empty($s['intensity']) ? '· ' . e(ucfirst($s['intensity'])) . ' intensity' : '' ?>
+              <?= !empty($s['equipment_used']) ? '· ' . e($s['equipment_used']) : '' ?></span>
+            <?php endif; ?></td>
           <td class="nowrap"><?= e(fmt_date($s['next_session_date'])) ?></td>
         </tr>
       <?php endforeach; ?>
@@ -176,6 +208,24 @@ include dirname(__DIR__, 2) . '/includes/header.php';
         <div class="field"><label>Next session date</label><input type="date" name="next_session_date" value="<?= e($_POST['next_session_date'] ?? '') ?>"></div>
       </div>
       <div class="field"><label>Therapy performed</label><textarea name="therapy_performed" rows="2" placeholder="e.g. IFT 15 min, mobilization, core strengthening"><?= e($_POST['therapy_performed'] ?? '') ?></textarea></div>
+      <div class="form-grid">
+        <div class="field"><label>Sets</label><input type="number" name="exercise_sets" min="0" max="50" value="<?= e($_POST['exercise_sets'] ?? '') ?>"></div>
+        <div class="field"><label>Reps</label><input type="number" name="exercise_reps" min="0" max="500" value="<?= e($_POST['exercise_reps'] ?? '') ?>"></div>
+        <div class="field"><label>Duration (min)</label><input type="number" name="duration_min" min="0" max="600" value="<?= e($_POST['duration_min'] ?? '') ?>"></div>
+        <div class="field"><label>Intensity</label>
+          <select name="intensity"><option value="">—</option>
+            <?php foreach (['low', 'moderate', 'high'] as $level): ?>
+              <option value="<?= $level ?>" <?= ($_POST['intensity'] ?? '') === $level ? 'selected' : '' ?>><?= ucfirst($level) ?></option>
+            <?php endforeach; ?></select></div>
+        <div class="field"><label>Equipment used</label><input name="equipment_used" maxlength="255" value="<?= e($_POST['equipment_used'] ?? '') ?>" placeholder="e.g. Resistance band, IFT"></div>
+        <?php if (db_table_exists('exercise_library')): ?>
+        <div class="field"><label>Exercise (library)</label>
+          <select name="exercise_id"><option value="0">— None —</option>
+            <?php foreach (q_all('SELECT id, name, body_region FROM exercise_library WHERE clinic_id = ? AND is_active = 1 ORDER BY body_region, name LIMIT 300', [$cid]) as $ex): ?>
+              <option value="<?= (int)$ex['id'] ?>"><?= e($ex['name']) ?> (<?= e($ex['body_region']) ?>)</option>
+            <?php endforeach; ?></select></div>
+        <?php endif; ?>
+      </div>
       <div class="form-grid">
         <div class="field"><label>ROM progress</label><input name="rom_progress" value="<?= e($_POST['rom_progress'] ?? '') ?>" placeholder="e.g. Flexion 40° → 55°"></div>
         <div class="field"><label>Strength progress</label><input name="strength_progress" value="<?= e($_POST['strength_progress'] ?? '') ?>" placeholder="e.g. Quads 4/5 → 4+/5"></div>

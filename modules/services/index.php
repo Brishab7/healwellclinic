@@ -5,6 +5,10 @@ $cid = clinic_id();
 $errors = [];
 $editId = (int)($_GET['edit'] ?? 0);
 $edit = $editId ? q_one('SELECT * FROM services WHERE id=? AND clinic_id=?', [$editId, $cid]) : null;
+if ($editId && !$edit && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    flash('error', 'Service not found.');
+    redirect('modules/services/');
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -27,6 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $sessions = (int)($_POST['sessions_included'] ?? 1);
     if ($name === '') { $errors[] = 'Service name is required.'; }
     if ($price < 0) { $errors[] = 'Price cannot be negative.'; }
+    if ($price > 9999999999.99) { $errors[] = 'Price is too large.'; }
     if ($duration < 1 || $duration > 600) { $errors[] = 'Duration must be 1–600 minutes.'; }
     if ($sessions < 1 || $sessions > 500) { $errors[] = 'Sessions included must be 1–500.'; }
     foreach ([['Service name', $name, 190], ['Category', input('category'), 120]] as [$label, $val, $max]) {

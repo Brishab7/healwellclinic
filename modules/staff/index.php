@@ -5,6 +5,10 @@ $cid = clinic_id();
 $errors = [];
 $editId = (int)($_GET['edit'] ?? 0);
 $edit = $editId ? q_one('SELECT * FROM staff WHERE id=? AND clinic_id=?', [$editId, $cid]) : null;
+if ($editId && !$edit && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    flash('error', 'Staff record not found.');
+    redirect('modules/staff/');
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -21,6 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $salaryRaw = $_POST['salary'] ?? '';
     $salary = $salaryRaw === '' || !is_scalar($salaryRaw) ? null : (float)$salaryRaw;
     if ($salary !== null && $salary < 0) { $errors[] = 'Salary cannot be negative.'; }
+    if ($salary !== null && $salary > 9999999999.99) { $errors[] = 'Salary is too large.'; }
     $status = input('status', 'active');
     if (!in_array($status, ['active', 'inactive'], true)) { $errors[] = 'Invalid status.'; }
     foreach ([['Staff name', $name, 190], ['Position', $position, 120], ['Department', input('department'), 120],

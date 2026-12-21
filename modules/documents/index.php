@@ -3,7 +3,7 @@ require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
 require_perm('documents.view');
 $cid = clinic_id();
 $user = current_user();
-$categories = ['xray' => 'X-Ray', 'mri' => 'MRI', 'ct' => 'CT Scan', 'lab' => 'Lab Report',
+$categories = ['xray' => 'X-Ray', 'mri' => 'MRI', 'ct' => 'CT Scan', 'report' => 'Report',
     'prescription' => 'Prescription', 'referral' => 'Referral', 'photo' => 'Patient Photo', 'other' => 'Other'];
 $errors = [];
 $filterPatient = (int)($_GET['patient_id'] ?? 0);
@@ -92,7 +92,7 @@ $docs = q_all(
 $totalSize = (int)q_val('SELECT COALESCE(SUM(file_size),0) FROM documents WHERE clinic_id=?', [$cid]);
 
 $pageTitle = 'Medical Documents';
-$pageSubtitle = 'X-ray, MRI, CT, lab reports — stored privately, downloaded only after login · Total stored: '
+$pageSubtitle = 'X-ray, MRI, CT and other reports — stored privately, downloaded only after login · Total stored: '
     . number_format($totalSize / 1048576, 2) . ' MB';
 $activeNav = 'documents';
 include dirname(__DIR__, 2) . '/includes/header.php';

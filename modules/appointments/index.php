@@ -18,6 +18,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             http_response_code(403); exit('Access denied: not your appointment.');
         }
         q('UPDATE appointments SET status=?, updated_by=? WHERE id=? AND clinic_id=?', [$status, $user['id'], $id, $cid]);
+        if (db_column_exists('appointments', 'queue_status')) {
+            $queueMap = ['checked_in' => 'waiting', 'in_progress' => 'in_treatment',
+                'completed' => 'completed', 'no_show' => 'no_show', 'booked' => 'not_arrived', 'confirmed' => 'not_arrived'];
+            if (isset($queueMap[$status])) {
+                q('UPDATE appointments SET queue_status = ? WHERE id = ? AND clinic_id = ?', [$queueMap[$status], $id, $cid]);
+            }
+        }
         log_activity('status', 'appointments', $id, 'Appointment #' . $id . ' marked ' . str_replace('_', ' ', $status));
         flash('success', 'Appointment marked ' . ucwords(str_replace('_', ' ', $status)) . '.');
     }

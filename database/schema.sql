@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS users (
   name VARCHAR(190) NOT NULL,
   email VARCHAR(190) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
-  role ENUM('admin','doctor','receptionist','accountant','lab','pharmacist','staff') NOT NULL DEFAULT 'receptionist',
+  role ENUM('admin','doctor','receptionist','accountant','staff') NOT NULL DEFAULT 'receptionist',
   phone VARCHAR(60) NULL,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   last_login_at DATETIME NULL,
@@ -249,7 +249,7 @@ CREATE TABLE IF NOT EXISTS documents (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   clinic_id INT UNSIGNED NOT NULL DEFAULT 1,
   patient_id INT UNSIGNED NOT NULL,
-  category ENUM('xray','mri','ct','lab','prescription','referral','photo','other') NOT NULL DEFAULT 'other',
+  category ENUM('xray','mri','ct','report','prescription','referral','photo','other') NOT NULL DEFAULT 'other',
   title VARCHAR(190) NOT NULL, description TEXT NULL,
   stored_name VARCHAR(120) NOT NULL, original_name VARCHAR(255) NOT NULL,
   mime_type VARCHAR(120) NOT NULL, file_size INT UNSIGNED NOT NULL,
@@ -393,7 +393,7 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   supplier_id INT UNSIGNED NULL,
   name VARCHAR(190) NOT NULL,
   sku VARCHAR(80) NULL,
-  category ENUM('medicine','equipment','consumable','other') NOT NULL DEFAULT 'medicine',
+  category ENUM('equipment','supplies') NOT NULL DEFAULT 'equipment',
   unit VARCHAR(40) NOT NULL DEFAULT 'pcs',
   quantity DECIMAL(12,2) NOT NULL DEFAULT 0,
   reorder_level DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -513,3 +513,206 @@ CREATE TABLE IF NOT EXISTS patient_discharges (
   CONSTRAINT fk_discharges_doctor FOREIGN KEY (doctor_id) REFERENCES doctors(id) ON DELETE SET NULL,
   CONSTRAINT fk_discharges_recorder FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
+
+-- ===== 2026-12-21 advanced: clinic ops, BI support, queue, tasks, portal =====
+CREATE TABLE IF NOT EXISTS clinic_departments (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  clinic_id INT UNSIGNED NOT NULL DEFAULT 1,
+  name VARCHAR(120) NOT NULL,
+  description VARCHAR(255) NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_departments_name (clinic_id, name),
+  CONSTRAINT fk_departments_clinic FOREIGN KEY (clinic_id) REFERENCES clinics(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS clinic_rooms (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  clinic_id INT UNSIGNED NOT NULL DEFAULT 1,
+  department_id INT UNSIGNED NULL,
+  name VARCHAR(80) NOT NULL,
+  capacity INT UNSIGNED NOT NULL DEFAULT 1,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_rooms_name (clinic_id, name),
+  KEY idx_rooms_department (clinic_id, department_id),
+  CONSTRAINT fk_rooms_clinic FOREIGN KEY (clinic_id) REFERENCES clinics(id),
+  CONSTRAINT fk_rooms_department FOREIGN KEY (department_id) REFERENCES clinic_departments(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS clinic_holidays (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  clinic_id INT UNSIGNED NOT NULL DEFAULT 1,
+  holiday_date DATE NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  is_closed TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_holidays_date (clinic_id, holiday_date),
+  CONSTRAINT fk_holidays_clinic FOREIGN KEY (clinic_id) REFERENCES clinics(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS login_history (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  clinic_id INT UNSIGNED NOT NULL DEFAULT 1,
+  user_id INT UNSIGNED NULL,
+  email VARCHAR(190) NOT NULL,
+  event ENUM('success','failed','blocked','logout') NOT NULL,
+  ip_address VARCHAR(45) NULL,
+  user_agent VARCHAR(255) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_login_history_clinic (clinic_id, created_at),
+  KEY idx_login_history_user (clinic_id, user_id, created_at),
+  CONSTRAINT fk_login_history_clinic FOREIGN KEY (clinic_id) REFERENCES clinics(id),
+  CONSTRAINT fk_login_history_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS assessment_templates (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  clinic_id INT UNSIGNED NOT NULL DEFAULT 1,
+  name VARCHAR(190) NOT NULL,
+  body_region VARCHAR(120) NOT NULL,
+  template_fields TEXT NULL,
+  instructions TEXT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_by INT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_templates_name (clinic_id, name),
+  KEY idx_templates_region (clinic_id, body_region, is_active),
+  CONSTRAINT fk_templates_clinic FOREIGN KEY (clinic_id) REFERENCES clinics(id),
+  CONSTRAINT fk_templates_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS exercise_library (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  clinic_id INT UNSIGNED NOT NULL DEFAULT 1,
+  name VARCHAR(190) NOT NULL,
+  body_region VARCHAR(120) NOT NULL,
+  category VARCHAR(120) NULL,
+  instructions TEXT NULL,
+  default_sets INT UNSIGNED NULL,
+  default_reps INT UNSIGNED NULL,
+  default_duration_min INT UNSIGNED NULL,
+  intensity ENUM('low','moderate','high') NOT NULL DEFAULT 'moderate',
+  equipment VARCHAR(255) NULL,
+  precautions TEXT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_by INT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_exercises_name (clinic_id, name),
+  KEY idx_exercises_region (clinic_id, body_region, is_active),
+  CONSTRAINT fk_exercises_clinic FOREIGN KEY (clinic_id) REFERENCES clinics(id),
+  CONSTRAINT fk_exercises_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS communication_logs (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  clinic_id INT UNSIGNED NOT NULL DEFAULT 1,
+  patient_id INT UNSIGNED NULL,
+  channel ENUM('phone','sms','whatsapp','email','in_person','other') NOT NULL DEFAULT 'phone',
+  direction ENUM('outgoing','incoming','internal') NOT NULL DEFAULT 'outgoing',
+  subject VARCHAR(190) NOT NULL,
+  message TEXT NULL,
+  status ENUM('logged','queued','sent','failed','received') NOT NULL DEFAULT 'logged',
+  related_type VARCHAR(60) NULL,
+  related_id VARCHAR(60) NULL,
+  created_by INT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_comms_patient (clinic_id, patient_id, created_at),
+  KEY idx_comms_clinic (clinic_id, created_at),
+  CONSTRAINT fk_comms_clinic FOREIGN KEY (clinic_id) REFERENCES clinics(id),
+  CONSTRAINT fk_comms_patient FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE SET NULL,
+  CONSTRAINT fk_comms_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS staff_tasks (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  clinic_id INT UNSIGNED NOT NULL DEFAULT 1,
+  title VARCHAR(190) NOT NULL,
+  description TEXT NULL,
+  assigned_to INT UNSIGNED NULL,
+  assigned_role VARCHAR(30) NULL,
+  priority ENUM('low','normal','high','urgent') NOT NULL DEFAULT 'normal',
+  status ENUM('pending','in_progress','completed','cancelled') NOT NULL DEFAULT 'pending',
+  due_date DATE NULL,
+  completed_at DATETIME NULL,
+  completed_by INT UNSIGNED NULL,
+  created_by INT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_tasks_assignee (clinic_id, assigned_to, status, due_date),
+  KEY idx_tasks_role (clinic_id, assigned_role, status),
+  CONSTRAINT fk_tasks_clinic FOREIGN KEY (clinic_id) REFERENCES clinics(id),
+  CONSTRAINT fk_tasks_assignee FOREIGN KEY (assigned_to) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_tasks_completer FOREIGN KEY (completed_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_tasks_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS announcements (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  clinic_id INT UNSIGNED NOT NULL DEFAULT 1,
+  title VARCHAR(190) NOT NULL,
+  body TEXT NOT NULL,
+  audience_role VARCHAR(30) NULL,
+  is_pinned TINYINT(1) NOT NULL DEFAULT 0,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  starts_on DATE NULL,
+  ends_on DATE NULL,
+  created_by INT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_announcements_clinic (clinic_id, is_active, is_pinned),
+  CONSTRAINT fk_announcements_clinic FOREIGN KEY (clinic_id) REFERENCES clinics(id),
+  CONSTRAINT fk_announcements_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS user_notifications (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  clinic_id INT UNSIGNED NOT NULL DEFAULT 1,
+  user_id INT UNSIGNED NOT NULL,
+  type VARCHAR(40) NOT NULL DEFAULT 'info',
+  title VARCHAR(190) NOT NULL,
+  body VARCHAR(500) NULL,
+  link VARCHAR(255) NULL,
+  is_read TINYINT(1) NOT NULL DEFAULT 0,
+  read_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_user_notif (clinic_id, user_id, is_read, id),
+  CONSTRAINT fk_user_notif_clinic FOREIGN KEY (clinic_id) REFERENCES clinics(id),
+  CONSTRAINT fk_user_notif_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+ALTER TABLE users ADD COLUMN department_id INT UNSIGNED NULL AFTER role;
+ALTER TABLE users ADD CONSTRAINT fk_users_department FOREIGN KEY (department_id) REFERENCES clinic_departments(id) ON DELETE SET NULL;
+ALTER TABLE appointments ADD COLUMN department_id INT UNSIGNED NULL AFTER room;
+ALTER TABLE appointments ADD COLUMN queue_status ENUM('not_arrived','waiting','called','in_room','in_treatment','completed','left','no_show') NOT NULL DEFAULT 'not_arrived' AFTER status;
+ALTER TABLE appointments ADD COLUMN queue_no INT UNSIGNED NULL AFTER queue_status;
+ALTER TABLE appointments ADD COLUMN queue_priority ENUM('normal','urgent') NOT NULL DEFAULT 'normal' AFTER queue_no;
+ALTER TABLE appointments ADD COLUMN checked_in_at DATETIME NULL AFTER queue_priority;
+ALTER TABLE appointments ADD COLUMN called_at DATETIME NULL AFTER checked_in_at;
+ALTER TABLE appointments ADD KEY idx_appt_queue (clinic_id, appointment_date, queue_status, queue_no);
+ALTER TABLE appointments ADD CONSTRAINT fk_appt_department FOREIGN KEY (department_id) REFERENCES clinic_departments(id) ON DELETE SET NULL;
+ALTER TABLE patients ADD COLUMN portal_status ENUM('not_invited','invited','active','disabled') NOT NULL DEFAULT 'not_invited' AFTER is_archived;
+ALTER TABLE payments ADD COLUMN payment_type ENUM('payment','advance','refund','adjustment') NOT NULL DEFAULT 'payment' AFTER method;
+ALTER TABLE payments ADD KEY idx_payments_type (clinic_id, payment_type, paid_on);
+ALTER TABLE physio_assessments ADD COLUMN template_id INT UNSIGNED NULL AFTER treatment_plan_id;
+ALTER TABLE physio_assessments ADD COLUMN body_region VARCHAR(120) NULL AFTER template_id;
+ALTER TABLE physio_assessments ADD COLUMN template_data TEXT NULL AFTER body_region;
+ALTER TABLE physio_assessments ADD KEY idx_physio_region (clinic_id, body_region, status);
+ALTER TABLE physio_assessments ADD CONSTRAINT fk_physio_template FOREIGN KEY (template_id) REFERENCES assessment_templates(id) ON DELETE SET NULL;
+ALTER TABLE therapy_sessions ADD COLUMN exercise_id INT UNSIGNED NULL AFTER appointment_id;
+ALTER TABLE therapy_sessions ADD COLUMN exercise_sets INT UNSIGNED NULL AFTER duration_min;
+ALTER TABLE therapy_sessions ADD COLUMN exercise_reps INT UNSIGNED NULL AFTER exercise_sets;
+ALTER TABLE therapy_sessions ADD COLUMN intensity ENUM('low','moderate','high') NULL AFTER exercise_reps;
+ALTER TABLE therapy_sessions ADD COLUMN equipment_used VARCHAR(255) NULL AFTER intensity;
+ALTER TABLE therapy_sessions ADD CONSTRAINT fk_sessions_exercise FOREIGN KEY (exercise_id) REFERENCES exercise_library(id) ON DELETE SET NULL;
+ALTER TABLE physio_sessions ADD COLUMN exercise_id INT UNSIGNED NULL AFTER patient_id;
+ALTER TABLE physio_sessions ADD COLUMN duration_min INT UNSIGNED NULL AFTER session_date;
+ALTER TABLE physio_sessions ADD COLUMN exercise_sets INT UNSIGNED NULL AFTER duration_min;
+ALTER TABLE physio_sessions ADD COLUMN exercise_reps INT UNSIGNED NULL AFTER exercise_sets;
+ALTER TABLE physio_sessions ADD COLUMN intensity ENUM('low','moderate','high') NULL AFTER exercise_reps;
+ALTER TABLE physio_sessions ADD COLUMN equipment_used VARCHAR(255) NULL AFTER intensity;
+ALTER TABLE physio_sessions ADD CONSTRAINT fk_physess_exercise FOREIGN KEY (exercise_id) REFERENCES exercise_library(id) ON DELETE SET NULL;

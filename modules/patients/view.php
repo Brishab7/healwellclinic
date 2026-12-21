@@ -244,7 +244,7 @@ $events = array_slice($events, 0, 200);
   WHERE d.clinic_id=? AND d.patient_id=? ORDER BY d.id DESC", [$cid, $id]); ?>
 <div class="card"><div class="card-head"><h2>Documents</h2>
   <a class="btn btn-sm btn-primary" href="<?= e(url('modules/documents/?patient_id=' . $id)) ?>">+ Upload document</a></div>
-  <?php if (!$rows): ?><p class="muted">No documents uploaded yet (X-ray, MRI, lab reports…).</p><?php else: ?>
+  <?php if (!$rows): ?><p class="muted">No documents uploaded yet (X-ray, MRI, reports…).</p><?php else: ?>
   <div class="table-wrap"><table class="data"><thead><tr><th>Title</th><th>Category</th><th>Size</th><th>Uploaded</th><th></th></tr></thead><tbody>
     <?php foreach ($rows as $r): ?><tr>
       <td><strong><?= e($r['title']) ?></strong><br><span class="muted small"><?= e($r['original_name']) ?></span></td>

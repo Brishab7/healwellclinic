@@ -172,9 +172,14 @@ function status_badge(string $status): string
         'half_day' => 'warning', 'leave' => 'info', 'holiday' => 'muted',
         'pending' => 'warning', 'approved' => 'success', 'rejected' => 'danger',
         'discharged' => 'info', 'expired' => 'danger', 'low_stock' => 'warning',
+        'waiting' => 'warning', 'called' => 'info', 'in_room' => 'info',
+        'in_treatment' => 'warning', 'not_arrived' => 'muted', 'left' => 'danger',
+        'in_progress_task' => 'warning', 'urgent' => 'danger', 'high' => 'warning',
+        'normal' => 'muted', 'low' => 'muted', 'unread' => 'warning', 'read' => 'muted',
     ];
     $class = $map[$status] ?? 'muted';
-    return '<span class="badge badge-' . $class . '">' . e(ucwords(str_replace('_', ' ', $status))) . '</span>';
+    $label = $status === 'in_progress_task' ? 'In progress' : ucwords(str_replace('_', ' ', $status));
+    return '<span class="badge badge-' . $class . '">' . e($label) . '</span>';
 }
 
 function page_params(int $defaultPerPage = 20): array
@@ -443,6 +448,18 @@ function csv_row($out, array $row): void
 /** Rooms configured in Settings (comma separated), e.g. "Room 1, Room 2, Gym Area". */
 function clinic_rooms(): array
 {
+    // Structured rooms table (Settings -> Departments & rooms) wins when it has
+    // active rows; otherwise the historic comma-separated setting is used, so
+    // pre-migration installs keep working unchanged.
+    if (db_table_exists('clinic_rooms')) {
+        try {
+            $rows = q_all('SELECT name FROM clinic_rooms WHERE clinic_id = ? AND is_active = 1 ORDER BY name', [clinic_id()]);
+            if ($rows) {
+                return array_map(function ($r) { return $r['name']; }, $rows);
+            }
+        } catch (Throwable $ex) {
+        }
+    }
     $rooms = array_filter(array_map('trim', explode(',', setting('clinic_rooms', ''))), 'strlen');
     return array_values($rooms);
 }

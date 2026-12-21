@@ -3,21 +3,21 @@ require_once dirname(__DIR__, 2) . '/includes/bootstrap.php';
 require_perm('inventory.view');
 
 $cid = clinic_id();
-$pageTitle = 'Inventory';
-$pageSubtitle = 'Medicines, equipment and consumables — stock in/out, expiry and low-stock alerts';
+$pageTitle = 'Equipment & Supplies';
+$pageSubtitle = 'Clinic equipment and supplies — stock in/out, expiry and low-stock alerts · Admin + staff';
 $activeNav = 'inventory';
 $pageActions = can('inventory.manage')
     ? '<a class="btn btn-primary" href="' . e(url('modules/inventory/form.php')) . '">+ Add item</a>' : '';
 
 if (!db_table_exists('inventory_items')) {
     include dirname(__DIR__, 2) . '/includes/header.php';
-    echo '<div class="alert alert-warning">Inventory tables are not installed yet. '
+    echo '<div class="alert alert-warning">Equipment &amp; Supplies tables are not installed yet. '
         . 'Ask admin to import <code>database/migration-2026-12-21.sql</code> (backup first), then reload.</div>';
     include dirname(__DIR__, 2) . '/includes/footer.php';
     exit;
 }
 $errors = [];
-$categories = ['medicine' => 'Medicine', 'equipment' => 'Equipment', 'consumable' => 'Consumable', 'other' => 'Other'];
+$categories = ['equipment' => 'Equipment', 'supplies' => 'Supplies'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -189,7 +189,7 @@ include dirname(__DIR__, 2) . '/includes/header.php';
   </form>
 
   <?php if (!$items): ?>
-    <div class="empty-state"><h2>No inventory items</h2><p>Add medicines, equipment and consumables to track stock, expiry and reorder levels.</p>
+    <div class="empty-state"><h2>No equipment or supplies yet</h2><p>Add equipment and supplies to track stock, expiry and reorder levels.</p>
     <?php if (can('inventory.manage')): ?><a class="btn btn-primary" href="<?= e(url('modules/inventory/form.php')) ?>">+ Add item</a><?php endif; ?></div>
   <?php else: ?>
   <div class="table-wrap"><table class="data">

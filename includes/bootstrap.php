@@ -8,6 +8,8 @@ require_once dirname(__DIR__) . '/config/database.php';
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/permissions.php';
+require_once __DIR__ . '/clinic_ops.php';
+require_once __DIR__ . '/bi.php';
 require_once __DIR__ . '/notifications.php';
 
 $config = app_config();

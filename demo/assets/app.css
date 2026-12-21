@@ -316,3 +316,12 @@ html[data-theme="dark"] .tab.active{color:#4fc3c2}
 html[data-theme="dark"] .login-card{background:var(--card);color:var(--text)}
 html[data-theme="dark"] .role-btn{background:var(--card);color:var(--text)}
 @media(max-width:760px){.month-grid{gap:4px}.month-cell{min-height:64px;font-size:10.5px;padding:5px}}
+
+/* Demo upgrade 2: BI, queue, templates, tasks, portal, notifications */
+.bell-btn{font-size:18px;background:var(--muted-bg);border:1px solid var(--border)}
+.template-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.template-grid .btn{justify-content:center;padding:14px 8px}
+.ex-card{border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px}
+.notif-unread{background:var(--info-bg);border-radius:8px;padding-left:10px;padding-right:10px}
+.stat-grid .stat-card{min-width:0}
+@media(max-width:760px){.topbar-actions{flex-wrap:wrap}.global-search{display:none}}

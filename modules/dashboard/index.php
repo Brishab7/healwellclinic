@@ -128,13 +128,24 @@ $workload = !can('appointments.view') ? [] : q_all(
     [$today, $cid]
 );
 $notifications = notifications_list(6);
+$announcements = active_announcements(3);
+$myTasks = my_open_tasks_count();
+$biMonth = null;
+if (can('bi.view')) {
+    try {
+        $biMonth = bi_metrics(date('Y-m-01'), date('Y-m-d'),
+            $user['role'] === 'doctor' ? (my_doctor_id() ?? 0) : null);
+    } catch (Throwable $ex) {
+        $biMonth = null;
+    }
+}
 
 $pageTitle = 'Dashboard';
 $pageSubtitle = 'Welcome back, ' . $user['name'] . ' · ' . date('l, d M Y');
 $activeNav = 'dashboard';
 $pageActions = (can('patients.manage') ? '<a class="btn btn-ghost" href="' . e(url('modules/patients/form.php')) . '">+ New patient</a>' : '')
     . (can('appointments.manage') ? '<a class="btn btn-primary" href="' . e(url('modules/appointments/form.php')) . '">+ New appointment</a>' : '')
-    . (can('inventory.manage') ? '<a class="btn btn-primary" href="' . e(url('modules/inventory/')) . '">Inventory &amp; stock</a>' : '')
+    . (can('inventory.manage') ? '<a class="btn btn-primary" href="' . e(url('modules/inventory/')) . '">Equipment &amp; Supplies</a>' : '')
     . (can('reports.financial') && !can('appointments.manage') ? '<a class="btn btn-primary" href="' . e(url('modules/reports/')) . '">Financial reports</a>' : '');
 include dirname(__DIR__, 2) . '/includes/header.php';
 ?>
@@ -230,6 +241,37 @@ include dirname(__DIR__, 2) . '/includes/header.php';
   </div>
   <?php endif; ?>
 </div>
+
+<?php if ($announcements || $myTasks > 0): ?>
+<div class="card">
+  <div class="card-head"><h2>Announcements &amp; my tasks</h2>
+    <a class="btn btn-sm btn-ghost" href="<?= e(url('modules/tasks/')) ?>">Tasks &amp; announcements</a></div>
+  <?php if ($myTasks > 0): ?><p><strong><?= $myTasks ?> open task(s)</strong> assigned to you or your role.</p><?php endif; ?>
+  <?php if ($announcements): ?><ul class="list-rows">
+    <?php foreach ($announcements as $ann): ?>
+    <li><span><strong><?= e($ann['title']) ?></strong><br><span class="muted small"><?= e(mb_substr($ann['body'], 0, 160)) ?></span></span></li>
+    <?php endforeach; ?></ul><?php endif; ?>
+</div>
+<?php endif; ?>
+
+<?php if ($biMonth): ?>
+<div class="card">
+  <div class="card-head"><h2>Insights — this month<?= $user['role'] === 'doctor' ? ' (your appointments)' : '' ?></h2>
+    <a class="btn btn-sm btn-ghost" href="<?= e(url('modules/bi/')) ?>">Full BI</a></div>
+  <div class="stat-grid">
+    <div class="stat-card green"><div class="stat-label">Retention / repeat</div>
+      <div class="stat-value"><?= $biMonth['retention_rate'] ?>%</div></div>
+    <div class="stat-card red"><div class="stat-label">Cancellation rate</div>
+      <div class="stat-value"><?= $biMonth['cancellation_rate'] ?>%</div></div>
+    <div class="stat-card amber"><div class="stat-label">No-show rate</div>
+      <div class="stat-value"><?= $biMonth['no_show_rate'] ?>%</div></div>
+    <?php if ($showFinance): ?>
+    <div class="stat-card blue"><div class="stat-label">Avg revenue / patient</div>
+      <div class="stat-value" style="font-size:21px"><?= e(money($biMonth['avg_revenue_per_patient'])) ?></div></div>
+    <?php endif; ?>
+  </div>
+</div>
+<?php endif; ?>
 
 <div class="grid-3">
   <div class="card">

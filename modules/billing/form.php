@@ -83,6 +83,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $initialPayment = max(0, (float)($_POST['initial_payment'] ?? 0));
     $payMethod = input('payment_method', setting('default_payment_method', 'cash'));
+    $initialType = in_array(input('initial_payment_type'), ['payment', 'advance'], true)
+        ? input('initial_payment_type') : 'payment';
     if (!isset(payment_methods()[$payMethod])) { $payMethod = 'cash'; }
     if ($initialPayment > $total) { $errors[] = 'Initial payment cannot be more than the invoice total (' . money($total) . ').'; }
     if (($lenErr = too_long('Payment reference', input('payment_reference'), 120))) { $errors[] = $lenErr; }
@@ -123,6 +125,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $paymentId = (int)db()->lastInsertId();
                 $receiptNo = setting('receipt_prefix', 'HW-RCT-') . str_pad((string)$paymentId, 6, '0', STR_PAD_LEFT);
                 q('UPDATE payments SET receipt_no=? WHERE id=? AND clinic_id=?', [$receiptNo, $paymentId, $cid]);
+                if (db_column_exists('payments', 'payment_type')) {
+                    q('UPDATE payments SET payment_type = ? WHERE id = ? AND clinic_id = ?', [$initialType, $paymentId, $cid]);
+                }
             }
             db()->commit();
             recompute_invoice($invoiceId);
@@ -221,6 +226,12 @@ include dirname(__DIR__, 2) . '/includes/header.php';
             <?php endforeach; ?></select>
           <div class="hint">Cash, eSewa, Khalti, FonePay, bank… Put the wallet txn id in Reference.</div></div>
         <div class="field"><label>Reference (txn id etc.)</label><input name="payment_reference" value="<?= e($_POST['payment_reference'] ?? '') ?>"></div>
+        <div class="field"><label>Payment type</label>
+          <select name="initial_payment_type">
+            <option value="payment" <?= input('initial_payment_type') === 'advance' ? '' : 'selected' ?>>Payment</option>
+            <option value="advance" <?= input('initial_payment_type') === 'advance' ? 'selected' : '' ?>>Advance payment</option>
+          </select>
+          <div class="hint">Advance = paid before treatment/package use; still reduces the due balance.</div></div>
       </div>
     </fieldset>
     <div class="field"><label>Invoice notes</label><textarea name="notes" rows="2"><?= e($_POST['notes'] ?? '') ?></textarea></div>

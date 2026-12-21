@@ -57,6 +57,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $painAfterRaw = input('pain_after');
     $painBefore = $painBeforeRaw === '' ? null : (int)$painBeforeRaw;
     $painAfter = $painAfterRaw === '' ? null : (int)$painAfterRaw;
+    $sets = input('exercise_sets') === '' ? null : (int)input('exercise_sets');
+    $reps = input('exercise_reps') === '' ? null : (int)input('exercise_reps');
+    $intensity = input('intensity');
+    $exerciseId = (int)($_POST['exercise_id'] ?? 0);
+    foreach ([['Sets', $sets, 50], ['Reps', $reps, 500]] as [$label, $val, $max]) {
+        if ($val !== null && ($val < 0 || $val > $max)) { $errors[] = $label . ' must be 0–' . $max . '.'; }
+    }
+    if ($intensity !== '' && !in_array($intensity, ['low', 'moderate', 'high'], true)) { $errors[] = 'Invalid intensity.'; }
+    if (($lenErr = too_long('Equipment used', input('equipment_used'), 255))) { $errors[] = $lenErr; }
     foreach ([['Pain before', $painBefore, $painBeforeRaw], ['Pain after', $painAfter, $painAfterRaw]] as [$label, $pain, $raw]) {
         if ($pain !== null && ($pain < 0 || $pain > 10 || (string)$pain !== $raw)) {
             $errors[] = $label . ' must be a whole number from 0 to 10.';
@@ -101,6 +110,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($hasPain && $id) {
                 q('UPDATE therapy_sessions SET pain_before = ?, pain_after = ? WHERE id = ? AND clinic_id = ?',
                     [$painBefore, $painAfter, $id, $cid]);
+            }
+            if ($id && db_column_exists('therapy_sessions', 'exercise_sets')) {
+                $validExercise = $exerciseId > 0 && db_table_exists('exercise_library')
+                    && q_one('SELECT id FROM exercise_library WHERE id = ? AND clinic_id = ?', [$exerciseId, $cid]);
+                q('UPDATE therapy_sessions SET exercise_sets = ?, exercise_reps = ?, intensity = ?,
+                     equipment_used = ?, exercise_id = ? WHERE id = ? AND clinic_id = ?',
+                    [$sets, $reps, $intensity ?: null, input('equipment_used') ?: null,
+                     $validExercise ? $exerciseId : null, $id, $cid]);
             }
             // Keep plan status in sync on create, edit and move (both plans when moved).
             if (recount_treatment_plan($planId) === 'completed') {
@@ -155,6 +172,24 @@ include dirname(__DIR__, 2) . '/includes/header.php';
       <?php endif; ?>
     </div>
     <div class="field"><label>Therapy performed</label><textarea name="therapy_performed" rows="2" placeholder="e.g. IFT 15 min, lumbar mobilization, core strengthening"><?= $v('therapy_performed') ?></textarea></div>
+    <div class="form-grid">
+      <div class="field"><label>Sets</label><input type="number" name="exercise_sets" min="0" max="50" value="<?= $v('exercise_sets') ?>"></div>
+      <div class="field"><label>Reps</label><input type="number" name="exercise_reps" min="0" max="500" value="<?= $v('exercise_reps') ?>"></div>
+      <div class="field"><label>Intensity</label>
+        <select name="intensity"><option value="">—</option>
+          <?php foreach (['low', 'moderate', 'high'] as $level): ?>
+            <option value="<?= $level ?>" <?= ($values['intensity'] ?? '') === $level ? 'selected' : '' ?>><?= ucfirst($level) ?></option>
+          <?php endforeach; ?></select></div>
+      <div class="field"><label>Equipment used</label><input name="equipment_used" maxlength="255" value="<?= $v('equipment_used') ?>" placeholder="e.g. Resistance band, dumbbell 2 kg"></div>
+      <?php if (db_table_exists('exercise_library')): ?>
+      <div class="field"><label>Exercise (library)</label>
+        <select name="exercise_id"><option value="0">— None —</option>
+          <?php foreach (q_all('SELECT id, name, body_region FROM exercise_library WHERE clinic_id = ? AND is_active = 1 ORDER BY body_region, name LIMIT 300', [$cid]) as $ex): ?>
+            <option value="<?= (int)$ex['id'] ?>" <?= (int)($values['exercise_id'] ?? 0) === (int)$ex['id'] ? 'selected' : '' ?>><?= e($ex['name']) ?> (<?= e($ex['body_region']) ?>)</option>
+          <?php endforeach; ?></select>
+        <div class="hint">Manage exercises in Exercise Library. Duration is recorded above.</div></div>
+      <?php endif; ?>
+    </div>
     <div class="form-grid">
       <div class="field"><label>Condition before</label><textarea name="condition_before" rows="2"><?= $v('condition_before') ?></textarea></div>
       <div class="field"><label>Condition after</label><textarea name="condition_after" rows="2"><?= $v('condition_after') ?></textarea></div>

@@ -84,10 +84,10 @@ Do not enter real patient data until the XAMPP pilot passes and production hosti
 ## Known limitations (by design, Phase 3/4)
 
 - No SMS/WhatsApp sending yet (needs official provider) — internal notifications only.
-- No patient portal / public online booking yet (`pending_approval` status is ready for it).
+- No patient portal **login** / public online booking yet (staff portal preview + readiness tracking exist; `pending_approval` status is ready for booking).
 - Single clinic active (clinic_id architecture ready); no subscription/tenant admin screens yet.
 - Backup is manual download; scheduled automated backups depend on production hosting.
-- Refund is a status + audit entry; money-out should also be recorded in Expenses.
+- Refund records a negative payment row on the invoice (admin); the legacy mark-refunded status action also remains.
 
 ## 2026-12-21 upgrade checks (roles, physio, inventory, attendance, rooms, wallets)
 
@@ -96,12 +96,57 @@ balance on all PHP files, SQL placeholder counts for every new INSERT/UPDATE,
 enum/column cross-check PHP↔SQL. Runtime verification still required on XAMPP:
 
 - [ ] Existing DB: backup, import `database/migration-2026-12-21.sql`, old data intact; fresh `setup.php` install also works
-- [ ] Create accountant/lab/pharmacist/staff users; each sees only permitted areas (accountant: no invoice cancel, no clinical; lab/pharmacist/staff: no billing/clinical)
+- [ ] Create accountant/staff users; each sees only permitted areas (accountant: no invoice cancel, no clinical; staff: no billing/clinical, Equipment & Supplies yes)
 - [ ] Appointments Daily/Weekly/Monthly + prev/next; same-room overlap blocked, different room allowed, cancelled slot frees room
 - [ ] Physio assessment (pain/ROM/strength/posture/diagnosis/goals/plan) → session pain before/after → recovery summary + print; doctor sees only own assessments
-- [ ] Inventory item + opening stock; stock in/out/adjustment; out beyond balance refused; low-stock + expiry (≤30d and expired) alerts; supplier add
+- [ ] Equipment/supplies item + opening stock; stock in/out/adjustment; out beyond balance refused; low-stock + expiry (≤30d and expired) alerts; supplier add
 - [ ] Attendance bulk mark with check-in/out; leave request → admin approve → days marked On leave; receptionist cannot approve
 - [ ] Billing: eSewa/Khalti/FonePay payment with txn reference; fixed-amount discount; discount above Settings max refused for receptionist, allowed for admin; tax off hides tax
 - [ ] Reports: payments/invoices/appointments/patients/expenses/attendance/inventory CSVs for a date range open in Excel
 - [ ] Patient duplicate warning for +977 vs 98… phone and name+DOB; timeline per role; consent record+print; discharge record+print
 - [ ] Settings: rooms list, brand name/colours, default theme, consent text all take effect
+
+## 2026-12-21 advanced checks (five roles, Equipment & Supplies, BI, queue, tasks)
+
+Static checks done in build VM (PHP/MySQL still unavailable there — no PHP
+execution claimed): brace/paren/bracket balance on all PHP files, CSRF field
+on every POST form, `require_perm` on every module page, internal `url()`
+targets exist, legacy-role/stock-category grep clean outside the advanced
+migration's mapping statements, SQL statement/placeholder review. Runtime
+verification still required on XAMPP:
+
+- [ ] Existing DB: backup → (migration-2026-12-21.sql if never applied) →
+      import `database/migration-2026-12-21-advanced.sql`; old patients/invoices
+      intact; any legacy-role user now logs in as Staff with the same password;
+      old stock items show as Equipment/Supplies; fresh `setup.php` install also works
+- [ ] Users page offers exactly five roles (admin/doctor/receptionist/accountant/staff);
+      Equipment & Supplies opens for admin + staff only (doctor/receptionist/accountant get 403,
+      including the reports stock CSV as accountant)
+- [ ] Insights (BI): hand-check one month — retention, cancellation/no-show %,
+      collected vs invoiced, avg revenue/patient, doctor + room utilization hours;
+      doctor login sees only own figures and no finance cards
+- [ ] Settings: add department + room (room appears in booking), add closed
+      holiday (booking that date is blocked with the holiday name), save
+      cancellation/late/refund policies (refund policy shows on invoice refund form)
+- [ ] Queue: mark Waiting (token # issued) → Called → In room → In treatment →
+      Completed; appointment status follows; doctor cannot move another doctor's patient
+- [ ] Exercise library: add/edit/hide exercise; create assessment template;
+      physio assessment with template + body region + template measurements saves
+      and shows on the assessment page; therapy + physio sessions save
+      sets/reps/duration/intensity/equipment and display the dose
+- [ ] Billing: initial payment marked Advance shows as Advance in history;
+      receive-payment Advance likewise; admin refund of part of the paid amount
+      reduces paid/due and appears as a negative Refund row; refund above paid
+      amount refused; full refund sets status Refunded; non-admin cannot refund
+- [ ] Communication log: log a call for a patient; doctor sees only own patients'
+      entries; page never claims a message was sent
+- [ ] Tasks: create + assign to user and to a role; assignee gets a notification,
+      updates status; overdue flag shows; announcement (everyone + one role only)
+      appears on dashboard/tasks for the right roles and can be hidden
+- [ ] Notifications: unread badge counts persistent notifications; mark one and
+      mark all read work; derived live alerts still listed separately
+- [ ] Login history: successful, failed and logout events appear in Activity Log
+      (admin) with IP; no passwords anywhere
+- [ ] Patient Portal page: preview shows upcoming appointments/balance/home
+      exercise; portal status saves per patient; page clearly states patient
+      login is not live yet

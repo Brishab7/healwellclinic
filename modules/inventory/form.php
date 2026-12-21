@@ -5,22 +5,22 @@ require_perm('inventory.manage');
 $cid = clinic_id();
 if (!db_table_exists('inventory_items')) {
     http_response_code(503);
-    exit('Inventory tables are not installed yet. Import database/migration-2026-12-21.sql first (backup before).');
+    exit('Equipment & Supplies tables are not installed yet. Import database/migration-2026-12-21.sql first (backup before).');
 }
 $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
 $item = $id ? q_one('SELECT * FROM inventory_items WHERE id = ? AND clinic_id = ?', [$id, $cid]) : null;
 if ($id && !$item) { http_response_code(404); exit('Item not found.'); }
 $suppliers = q_all('SELECT id, name FROM suppliers WHERE clinic_id = ? AND is_active = 1 ORDER BY name', [$cid]);
-$categories = ['medicine' => 'Medicine', 'equipment' => 'Equipment', 'consumable' => 'Consumable', 'other' => 'Other'];
+$categories = ['equipment' => 'Equipment', 'supplies' => 'Supplies'];
 $errors = [];
-$values = $item ?? ['category' => 'medicine', 'unit' => 'pcs', 'quantity' => 0, 'reorder_level' => 0,
+$values = $item ?? ['category' => 'equipment', 'unit' => 'pcs', 'quantity' => 0, 'reorder_level' => 0,
     'unit_cost' => 0, 'selling_price' => 0, 'is_active' => 1];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $values = array_merge($values, $_POST);
     $name = input('name');
-    $category = input('category', 'medicine');
+    $category = input('category', 'equipment');
     $sku = input('sku');
     $expiry = input('expiry_date');
     $supplierId = (int)($_POST['supplier_id'] ?? 0);
@@ -64,7 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                    reorder_level = ?, unit_cost = ?, selling_price = ?, batch_no = ?, expiry_date = ?,
                    location = ?, notes = ?, is_active = ? WHERE id = ? AND clinic_id = ?',
                     array_merge($data, [$id, $cid]));
-                log_activity('update', 'inventory', $id, 'Inventory item updated: ' . $name);
+                log_activity('update', 'inventory', $id, 'Equipment/supplies item updated: ' . $name);
                 flash('success', 'Item updated: ' . $name . '. (Change quantity via Stock in/out.)');
             } else {
                 q('INSERT INTO inventory_items (clinic_id, supplier_id, name, sku, category, unit, quantity,
@@ -79,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         [$cid, $id, $supplierId ?: null, 'in', $quantity, $quantity, $unitCost,
                          'Opening stock', current_user()['id']]);
                 }
-                log_activity('create', 'inventory', $id, 'Inventory item added: ' . $name . ' (opening ' . $quantity . ')');
+                log_activity('create', 'inventory', $id, 'Equipment/supplies item added: ' . $name . ' (opening ' . $quantity . ')');
                 flash('success', 'Item added: ' . $name);
             }
             db()->commit();
@@ -92,8 +92,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $v = function (string $key) use ($values) { return e(is_scalar($values[$key] ?? '') ? $values[$key] : ''); };
-$pageTitle = $id ? 'Edit inventory item' : 'Add inventory item';
-$pageSubtitle = 'Medicines, equipment and consumables with expiry + reorder alerts';
+$pageTitle = $id ? 'Edit equipment / supplies item' : 'Add equipment / supplies item';
+$pageSubtitle = 'Equipment and supplies with expiry + reorder alerts';
 $activeNav = 'inventory';
 include dirname(__DIR__, 2) . '/includes/header.php';
 ?>
@@ -116,7 +116,7 @@ include dirname(__DIR__, 2) . '/includes/header.php';
         <div class="hint">Recorded as an opening stock-in in the ledger.</div></div>
       <?php else: ?>
       <div class="field"><label>Current quantity</label><input value="<?= $v('quantity') ?> <?= $v('unit') ?>" disabled>
-        <div class="hint">Change via Stock in/out on the Inventory page (keeps the ledger honest).</div></div>
+        <div class="hint">Change via Stock in/out on the Equipment & Supplies page (keeps the ledger honest).</div></div>
       <?php endif; ?>
       <div class="field"><label>Reorder level (low-stock alert at/below)</label>
         <input type="number" name="reorder_level" min="0" step="0.01" value="<?= $v('reorder_level') ?>"></div>
@@ -130,8 +130,8 @@ include dirname(__DIR__, 2) . '/includes/header.php';
           <?php foreach ($suppliers as $s): ?>
             <option value="<?= (int)$s['id'] ?>" <?= (int)($values['supplier_id'] ?? 0) === (int)$s['id'] ? 'selected' : '' ?>><?= e($s['name']) ?></option>
           <?php endforeach; ?></select>
-        <div class="hint">Add suppliers from the Inventory page.</div></div>
-      <div class="field"><label>Storage location</label><input name="location" value="<?= $v('location') ?>" placeholder="e.g. Pharmacy shelf A2"></div>
+        <div class="hint">Add suppliers from the Equipment & Supplies page.</div></div>
+      <div class="field"><label>Storage location</label><input name="location" value="<?= $v('location') ?>" placeholder="e.g. Store shelf A2 / Gym Area"></div>
     </div>
     <div class="field"><label>Notes</label><textarea name="notes" rows="2"><?= $v('notes') ?></textarea></div>
     <label class="checkline mb"><input type="checkbox" name="is_active" value="1" <?= !empty($values['is_active']) ? 'checked' : '' ?>> Active item</label>

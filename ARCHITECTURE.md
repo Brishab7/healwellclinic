@@ -63,7 +63,7 @@ Key tables (full DDL: `database/schema.sql`, seed: `database/seed.sql`):
 | invoices | Bill header | unique invoice_no, subtotal/discount%/tax%/total, paid_amount + status recomputed from payments, submit_token unique |
 | invoice_items | Bill lines | description + unit_price snapshot, quantity, sessions_included |
 | payments | Money in | allocated to invoice_id, unique receipt_no, method cash/bank/wallet/qr/other, submit_token unique |
-| documents | Medical files | category xray/mri/ct/lab/prescription/referral/photo/other, stored_name randomized, mime, size |
+| documents | Medical files | category xray/mri/ct/report/prescription/referral/photo/other, stored_name randomized, mime, size |
 | expenses | Money out | category, is_salary, staff_id, method, reference |
 | settings | Clinic config | hours, closed_days (default `6` = Saturday), fees, prefixes, invoice footer |
 | activity_logs | Audit | user, action, module, record_id, summary, IP — no passwords/tokens |

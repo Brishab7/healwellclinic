@@ -115,6 +115,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!$doctor['is_active'] && !($id && (int)$appt['doctor_id'] === $doctorId)) {
             $errors[] = $doctor['full_name'] . ' is deactivated and cannot take new appointments.';
         } elseif (!$terminal) {
+            $holiday = clinic_holiday_on($date);
+            if ($holiday && (int)$holiday['is_closed'] === 1) {
+                $errors[] = 'Clinic is closed on ' . fmt_date($date) . ' (' . $holiday['name'] . '). Choose another day.';
+            }
             if (in_array($weekday, $closedDays, true) && !in_array($status, ['cancelled'], true)) {
                 $errors[] = 'Clinic is closed on ' . date('l', strtotime($date)) . 's. Choose another day (Sun–Fri, ' . fmt_time(setting('open_time', '08:00')) . ' – ' . fmt_time(setting('close_time', '20:00')) . ').';
             }
@@ -206,6 +210,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 log_activity('create', 'appointments', $id, 'Appointment booked for ' . $date . ' ' . $start);
                 flash('success', 'Appointment booked.');
             }
+            // Advanced columns (department / queue) saved as a follow-up update so
+            // booking keeps working on a pre-migration database.
+            if (db_column_exists('appointments', 'department_id')) {
+                $deptId = (int)($_POST['department_id'] ?? 0);
+                if ($deptId > 0 && q_one('SELECT id FROM clinic_departments WHERE id = ? AND clinic_id = ?', [$deptId, $cid])) {
+                    q('UPDATE appointments SET department_id = ? WHERE id = ? AND clinic_id = ?', [$deptId, $id, $cid]);
+                } elseif ($deptId === 0) {
+                    q('UPDATE appointments SET department_id = NULL WHERE id = ? AND clinic_id = ?', [$id, $cid]);
+                }
+            }
+            if (db_column_exists('appointments', 'queue_status')) {
+                $queueMap = ['checked_in' => 'waiting', 'in_progress' => 'in_treatment',
+                    'completed' => 'completed', 'no_show' => 'no_show'];
+                if (isset($queueMap[$status])) {
+                    q('UPDATE appointments SET queue_status = ? WHERE id = ? AND clinic_id = ?',
+                        [$queueMap[$status], $id, $cid]);
+                }
+            }
             db()->commit();
         } catch (Throwable $ex) {
             if (db()->inTransaction()) { db()->rollBack(); }
@@ -277,6 +299,13 @@ include dirname(__DIR__, 2) . '/includes/header.php';
             <option value="<?= $s ?>" <?= ($values['status'] ?? '') === $s ? 'selected' : '' ?>><?= ucwords(str_replace('_', ' ', $s)) ?></option>
           <?php endforeach; ?></select></div>
       <div class="field"><label>Reason for visit</label><input name="reason" value="<?= $v('reason') ?>"></div>
+      <?php if (clinic_departments()): ?>
+      <div class="field"><label>Department</label>
+        <select name="department_id"><option value="0">— None —</option>
+          <?php foreach (clinic_departments() as $dept): ?>
+            <option value="<?= (int)$dept['id'] ?>" <?= (int)($values['department_id'] ?? 0) === (int)$dept['id'] ? 'selected' : '' ?>><?= e($dept['name']) ?></option>
+          <?php endforeach; ?></select></div>
+      <?php endif; ?>
     </div>
     <div class="field"><label>Notes</label><textarea name="notes" rows="3"><?= $v('notes') ?></textarea></div>
     <div class="form-actions">

@@ -89,9 +89,7 @@ $roleHelp = [
     'doctor' => 'Own appointments/patients, physio assessments, treatment plans, sessions, documents. No financial reports.',
     'receptionist' => 'Patients, appointments, invoices, payments, attendance marking. No clinical notes, settings or financial reports.',
     'accountant' => 'Billing, payments, expenses, staff salary view, financial reports + CSV. No clinical notes, no invoice cancel/refund.',
-    'lab' => 'Patient basic details, lab documents upload, inventory stock. No clinical notes or billing.',
-    'pharmacist' => 'Patient basic details, documents view, inventory/medicines stock. No clinical notes or billing.',
-    'staff' => 'Dashboard, appointments view, attendance/leave view, inventory view. No clinical or financial data.',
+    'staff' => 'Dashboard, appointments/queue view, attendance/leave, Equipment & Supplies stock, tasks. No clinical or financial data.',
 ];
 
 $pageTitle = 'Users & Roles';
@@ -142,7 +140,11 @@ include dirname(__DIR__, 2) . '/includes/header.php';
           ['Invoices & payments', 'billing.manage'],
           ['Cancel / refund invoice', 'billing.cancel'],
           ['Medical documents (upload)', 'documents.manage'],
-          ['Inventory stock (change)', 'inventory.manage'],
+          ['Equipment & Supplies stock', 'inventory.manage'],
+          ['Patient queue (manage)', 'queue.manage'],
+          ['Exercise library (manage)', 'exercises.manage'],
+          ['Insights / BI', 'bi.view'],
+          ['Tasks (create/assign)', 'tasks.manage'],
           ['Attendance (mark)', 'attendance.manage'],
           ['Leave approval', 'attendance.approve'],
           ['Expenses', 'expenses.manage'],

@@ -73,15 +73,19 @@ $expenseByCat = q_all(
     [$cid, $from, $to]
 );
 
-// CSV export (date-filtered; outstanding/inventory are current-state snapshots).
+// CSV export (date-filtered; outstanding/equipment-supplies are current-state snapshots).
 // csv_row() neutralises spreadsheet formula injection in patient/item names.
 $export = input('export');
 $exportTypes = ['daily', 'services', 'outstanding', 'payments', 'invoices', 'appointments',
     'patients', 'expenses', 'inventory', 'attendance'];
 if (in_array($export, $exportTypes, true)) {
+    if ($export === 'inventory' && !can('inventory.view')) {
+        http_response_code(403);
+        exit('Equipment & Supplies export is admin + staff only.');
+    }
     if ($export === 'inventory' && !db_table_exists('inventory_items')) {
         http_response_code(503);
-        exit('Inventory tables are not installed yet. Import database/migration-2026-12-21.sql first.');
+        exit('Equipment & Supplies tables are not installed yet. Import database/migration-2026-12-21.sql first.');
     }
     if ($export === 'attendance' && !db_table_exists('staff_attendance')) {
         http_response_code(503);
@@ -226,11 +230,11 @@ include dirname(__DIR__, 2) . '/includes/header.php';
 </form>
 
 <div class="card no-print">
-  <h2>CSV exports <span class="muted small">(use the date range above; outstanding &amp; inventory are current snapshots)</span></h2>
+  <h2>CSV exports <span class="muted small">(use the date range above; outstanding &amp; equipment/supplies are current snapshots)</span></h2>
   <div class="row-actions">
     <?php foreach (['payments' => 'Payments', 'invoices' => 'Invoices', 'appointments' => 'Appointments',
         'patients' => 'New patients', 'expenses' => 'Expenses', 'attendance' => 'Attendance',
-        'inventory' => 'Inventory stock', 'daily' => 'Daily collection', 'services' => 'Service revenue',
+        'inventory' => 'Equipment & supplies stock', 'daily' => 'Daily collection', 'services' => 'Service revenue',
         'outstanding' => 'Outstanding'] as $key => $label): ?>
       <a class="btn btn-sm btn-ghost" href="?from=<?= e($from) ?>&to=<?= e($to) ?>&export=<?= $key ?>"><?= $label ?> CSV</a>
     <?php endforeach; ?>
