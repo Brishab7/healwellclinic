@@ -33,6 +33,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         redirect('modules/users/');
     }
+    if ($action === 'reset_pin') {
+        // Admin recovery for a forgotten PIN: clears it (never reveals it);
+        // the user sets a new one at next password login / in My profile.
+        $id = (int)($_POST['id'] ?? 0);
+        $target = q_one('SELECT * FROM users WHERE id=? AND clinic_id=?', [$id, $cid]);
+        if (!$target) {
+            flash('error', 'User not found.');
+        } elseif (!pin_columns_exist()) {
+            flash('error', 'PIN features are not enabled yet. Apply database/migration-2026-12-21-pin.sql first.');
+        } else {
+            clear_user_pin($id, $cid, 'pin_reset');
+            flash('success', 'PIN cleared for ' . $target['name'] . '. They will be prompted to set a new PIN at their next password login.');
+        }
+        redirect('modules/users/');
+    }
     $id = (int)($_POST['id'] ?? 0);
     $name = input('name');
     $email = input('email');
@@ -59,7 +74,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($password !== '') {
                 q('UPDATE users SET name=?, email=?, role=?, phone=?, password_hash=? WHERE id=? AND clinic_id=?',
                     [$name, $email, $role, input('phone') ?: null, password_hash($password, PASSWORD_DEFAULT), $id, $cid]);
-                log_activity('update', 'users', $id, 'User updated + password reset: ' . $email . ' (' . $role . ')');
+                // A password reset is account recovery: also clear any PIN so
+                // a possibly-shared PIN cannot keep signing in afterwards.
+                if (pin_columns_exist()) {
+                    q('UPDATE users SET pin_hash=NULL, pin_attempts=0, pin_locked_until=NULL WHERE id=? AND clinic_id=?', [$id, $cid]);
+                }
+                log_activity('update', 'users', $id, 'User updated + password reset (PIN cleared): ' . $email . ' (' . $role . ')');
             } else {
                 q('UPDATE users SET name=?, email=?, role=?, phone=? WHERE id=? AND clinic_id=?',
                     [$name, $email, $role, input('phone') ?: null, $id, $cid]);
@@ -82,7 +102,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $editId = $id;
 }
 
-$users = q_all('SELECT id, name, email, role, phone, is_active, last_login_at, created_at FROM users WHERE clinic_id=? ORDER BY role, name', [$cid]);
+$pinReady = pin_columns_exist();
+$users = q_all('SELECT id, name, email, role, phone, is_active, last_login_at, created_at'
+    . ($pinReady ? ', pin_hash, pin_locked_until' : '')
+    . ' FROM users WHERE clinic_id=? ORDER BY role, name', [$cid]);
 $v = function (string $key, string $default = '') use ($edit) { return e(is_scalar($edit[$key] ?? null) ? $edit[$key] : $default); };
 $roleHelp = [
     'admin' => 'Full access: settings, reports, expenses, users, backup.',
@@ -166,7 +189,7 @@ include dirname(__DIR__, 2) . '/includes/header.php';
 
 <div class="card">
   <div class="table-wrap"><table class="data">
-    <thead><tr><th>User</th><th>Role</th><th>Phone</th><th>Last login</th><th>Status</th><th>Actions</th></tr></thead>
+    <thead><tr><th>User</th><th>Role</th><th>Phone</th><th>Last login</th><th>PIN</th><th>Status</th><th>Actions</th></tr></thead>
     <tbody>
     <?php foreach ($users as $u): ?>
       <tr><td><strong><?= e($u['name']) ?></strong><?= (int)$u['id'] === (int)$me['id'] ? ' <span class="badge badge-info">You</span>' : '' ?><br>
@@ -174,9 +197,20 @@ include dirname(__DIR__, 2) . '/includes/header.php';
         <td><?= e(role_label($u['role'])) ?></td>
         <td><?= e($u['phone'] ?: '—') ?></td>
         <td class="nowrap"><?= $u['last_login_at'] ? e(date('d M Y h:i A', strtotime($u['last_login_at']))) : 'Never' ?></td>
+        <td><?php if (!$pinReady): ?><span class="badge badge-muted">Not enabled</span>
+            <?php elseif (!empty($u['pin_hash'])): ?><span class="badge badge-success">PIN set</span><?php
+                if (!empty($u['pin_locked_until']) && strtotime($u['pin_locked_until']) > time()): ?>
+                <span class="badge badge-warning">Locked</span><?php endif; ?>
+            <?php else: ?><span class="badge badge-muted">No PIN</span><?php endif; ?></td>
         <td><?= status_badge($u['is_active'] ? 'active' : 'inactive') ?></td>
         <td><div class="row-actions">
           <a class="btn btn-sm btn-ghost" href="?edit=<?= (int)$u['id'] ?>">Edit</a>
+          <?php if ($pinReady && !empty($u['pin_hash'])): ?>
+          <form method="post" data-confirm="Clear this user's PIN? They will set a new one at their next password login.">
+            <?= csrf_field() ?><input type="hidden" name="action" value="reset_pin"><input type="hidden" name="id" value="<?= (int)$u['id'] ?>">
+            <button class="btn btn-sm btn-ghost" type="submit">Reset PIN</button>
+          </form>
+          <?php endif; ?>
           <?php if ((int)$u['id'] !== (int)$me['id']): ?>
           <form method="post" data-confirm="<?= $u['is_active'] ? 'Deactivate this login? They will not be able to sign in.' : 'Activate this login?' ?>">
             <?= csrf_field() ?><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="<?= (int)$u['id'] ?>">

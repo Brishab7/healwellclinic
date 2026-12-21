@@ -100,7 +100,10 @@ if (!$alreadyInstalled && $_SERVER['REQUEST_METHOD'] === 'POST') {
             // 2026-12-21 upgrade tables/columns. Fresh schema.sql already contains
             // them, and a retried/partial install may too, so duplicate-column/key
             // errors (1060/1061) are ignored; any other error still aborts setup.
-            $migrationFile = __DIR__ . '/database/migration-2026-12-21.sql';
+            // The PIN migration is information_schema-guarded, so it is a no-op
+            // when schema.sql already created the PIN columns.
+            foreach (['migration-2026-12-21.sql', 'migration-2026-12-21-pin.sql'] as $migrationName) {
+            $migrationFile = __DIR__ . '/database/' . $migrationName;
             if (is_file($migrationFile)) {
                 $migrationSql = file_get_contents($migrationFile);
                 $migrationLines = array_filter(explode("\n", $migrationSql), function ($line) {
@@ -120,6 +123,7 @@ if (!$alreadyInstalled && $_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                     }
                 }
+            }
             }
 
             $serviceCount = (int)$pdo->query('SELECT COUNT(*) FROM services WHERE clinic_id = 1')->fetchColumn();

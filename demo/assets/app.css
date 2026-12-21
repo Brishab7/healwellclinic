@@ -325,3 +325,210 @@ html[data-theme="dark"] .role-btn{background:var(--card);color:var(--text)}
 .notif-unread{background:var(--info-bg);border-radius:8px;padding-left:10px;padding-right:10px}
 .stat-grid .stat-card{min-width:0}
 @media(max-width:760px){.topbar-actions{flex-wrap:wrap}.global-search{display:none}}
+
+/* ===== Premium HealWell design + PIN lock + mobile (2026-12-21f) ===== */
+:root{
+  --green:#0b5d3b; --green-deep:#073d27; --green-soft:#e7f2ec; --gold:#c9a227; --gold-soft:#f2d98c;
+  --blue:#0b5d3b; --blue-dark:#073d27; --teal:#0e9594; --teal-dark:#0b7a6e;
+  --bg:#f2f6f3; --card:#ffffff; --text:#17352a; --muted:#5f7268; --border:#dce8df;
+  --info:#0b7a6e; --info-bg:#e2f2ee; --muted-bg:#edf3ef;
+  --sidebar-bg:#073d27; --sidebar-text:#cfe5d8; --sidebar-active:#0e9594;
+  --shadow:0 1px 2px rgba(7,61,39,.05),0 8px 24px rgba(7,61,39,.07);
+  --radius:16px; --radius-sm:10px;
+}
+html[data-theme="dark"]{
+  --bg:#0c1712; --card:#14231b; --text:#e4f0e8; --muted:#93aa9c; --border:#243a2e;
+  --info-bg:#10332a; --muted-bg:#1b2e23; --sidebar-bg:#06281a;
+  --shadow:0 1px 3px rgba(0,0,0,.45);
+}
+body{overflow-x:hidden;-webkit-font-smoothing:antialiased}
+img{max-width:100%}
+h1{font-size:27px;letter-spacing:-.3px;color:var(--green-deep)}
+html[data-theme="dark"] h1{color:var(--text)}
+h2{letter-spacing:-.2px}
+.demo-banner{background:linear-gradient(90deg,#fdf6e0,#fbf0d2);color:#7a5c10;border-bottom:1px solid var(--gold-soft);
+  padding:8px 16px;font-size:13px;text-align:center}
+.demo-banner .btn{margin-left:8px}
+.sidebar{background:linear-gradient(180deg,var(--green-deep) 0%,var(--green) 72%,#0d6e47 100%);width:256px;flex-basis:256px}
+.brand-row{display:flex;align-items:center;justify-content:space-between;padding-right:8px}
+.brand{padding:20px 18px 16px}
+.brand img{background:#fff;border-radius:50%;padding:2px;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.brand-text strong{letter-spacing:2.5px;font-size:18px}
+.brand-text small{color:var(--gold-soft);letter-spacing:1.2px;text-transform:uppercase;font-size:10px}
+.sidebar-close{display:none;color:#fff}
+.sidebar-nav{padding:10px 12px}
+.nav-link{padding:10px 12px;border-radius:11px;border-left:3px solid transparent;font-weight:500}
+.nav-link:hover{background:rgba(255,255,255,.09)}
+.nav-link.active{background:linear-gradient(90deg,rgba(14,149,148,.95),rgba(14,149,148,.55));
+  border-left-color:var(--gold);box-shadow:0 6px 16px rgba(0,0,0,.22)}
+.sidebar-foot{border-top:1px solid rgba(255,255,255,.14);color:#eaf5ee}
+.sidebar-foot span{color:#a9cbb6}
+.topbar{padding:10px 22px;gap:12px;box-shadow:0 1px 0 var(--border),0 8px 24px rgba(7,61,39,.04);
+  background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(8px)}
+.global-search input{padding:10px 16px;background:var(--bg);border-color:var(--border)}
+.global-search input:focus{outline:2px solid var(--teal);border-color:var(--teal)}
+.avatar{background:linear-gradient(135deg,var(--green),var(--teal));box-shadow:0 3px 10px rgba(11,93,59,.35);
+  font-size:12.5px;flex:none}
+.user-text{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.user-text b{font-size:13.5px;white-space:nowrap}
+.user-text small{color:var(--muted);font-size:11.5px;white-space:nowrap}
+.role-switch{padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--card);
+  color:var(--text);font:inherit;font-size:13px;max-width:190px}
+.content{padding:26px}
+.card{border-radius:var(--radius);padding:22px}
+.stat-card{border-radius:var(--radius);padding:18px 20px;border-top:3px solid var(--teal)}
+.stat-card.blue{border-top-color:var(--green)} .stat-card.amber{border-top-color:var(--gold)}
+.stat-card.green{border-top-color:var(--green)}
+.stat-value{font-size:28px;letter-spacing:-.5px;color:var(--green-deep)}
+html[data-theme="dark"] .stat-value{color:var(--text)}
+.btn{border-radius:11px;padding:9px 17px;transition:transform .12s ease,filter .12s ease}
+.btn:hover{filter:brightness(1.04)}
+.btn:active{transform:translateY(1px)}
+.btn-primary{background:linear-gradient(135deg,var(--green),var(--teal-dark));box-shadow:0 6px 16px rgba(11,93,59,.28)}
+.btn-teal{background:linear-gradient(135deg,var(--teal),var(--teal-dark))}
+.field input,.field select,.field textarea{border-radius:11px;padding:10px 13px}
+table.data th{color:var(--green)}
+html[data-theme="dark"] table.data th{color:var(--muted)}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:12px}
+.security-card{border-left:4px solid var(--gold);background:linear-gradient(180deg,var(--card),var(--green-soft))}
+html[data-theme="dark"] .security-card{background:var(--card)}
+
+/* Split login */
+.login-split{min-height:100dvh;display:grid;grid-template-columns:1.05fr 1fr;background:var(--bg)}
+.login-brand-panel{position:relative;overflow:hidden;color:#fff;display:flex;align-items:center;justify-content:center;
+  padding:44px 36px;background:
+    radial-gradient(560px 380px at 85% -10%,rgba(201,162,39,.38),transparent 60%),
+    radial-gradient(640px 460px at -15% 110%,rgba(14,149,148,.5),transparent 60%),
+    linear-gradient(160deg,var(--green-deep),var(--green) 58%,#0d7a52)}
+.login-brand-panel:after{content:"";position:absolute;left:0;right:0;bottom:0;height:110px;
+  background:radial-gradient(120% 130% at 50% 130%,rgba(255,255,255,.16),transparent 60%)}
+.login-brand-inner{position:relative;z-index:1;text-align:center;max-width:430px}
+.login-logo-badge{display:inline-grid;place-items:center;width:132px;height:132px;border-radius:50%;
+  background:#fff;box-shadow:0 18px 44px rgba(0,0,0,.32);border:3px solid var(--gold-soft)}
+.login-logo-badge img{width:118px;height:118px}
+.login-brand-inner h1{color:#fff;font-size:46px;letter-spacing:7px;margin:20px 0 2px}
+.login-tagline-sub{letter-spacing:5px;color:var(--gold-soft);font-weight:700;font-size:13px;margin:0}
+.login-tagline{font-size:18px;line-height:1.55;color:#e6f3ea;margin:18px 0 22px}
+.login-clinic-info{display:inline-block;text-align:left;background:rgba(255,255,255,.1);
+  border:1px solid rgba(255,255,255,.22);border-radius:16px;padding:14px 22px;backdrop-filter:blur(4px)}
+.login-clinic-info p{margin:5px 0;font-size:14.5px}
+.login-demo-badge{display:block;margin-top:20px;font-size:12px;letter-spacing:1.4px;font-weight:700;color:var(--gold-soft)}
+.login-panel{display:flex;align-items:center;justify-content:center;padding:38px 34px;overflow-y:auto}
+.login-panel-inner{width:100%;max-width:560px}
+.login-panel-inner h2{font-size:30px;margin:0 0 6px;color:var(--green-deep)}
+html[data-theme="dark"] .login-panel-inner h2{color:var(--text)}
+.user-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0 16px}
+.user-card{display:flex;align-items:center;gap:12px;text-align:left;width:100%;cursor:pointer;font:inherit;
+  background:var(--card);color:var(--text);border:1.5px solid var(--border);border-radius:16px;padding:14px;
+  box-shadow:var(--shadow);transition:border-color .15s ease,transform .15s ease}
+.user-card:hover:not(:disabled){border-color:var(--teal);transform:translateY(-2px)}
+.user-card:disabled{opacity:.5;cursor:not-allowed}
+.user-avatar{width:46px;height:46px;flex:none;border-radius:50%;display:grid;place-items:center;color:#fff;
+  font-weight:800;font-size:15px;background:linear-gradient(135deg,var(--green),var(--teal));
+  box-shadow:0 5px 14px rgba(11,93,59,.3)}
+.user-card-main{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.user-card-main b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.user-card-main small{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pin-chip{flex:none;font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;
+  background:var(--warning-bg);color:var(--warning)}
+.pin-chip.set{background:var(--green-soft);color:var(--green)}
+html[data-theme="dark"] .pin-chip.set{background:#123324;color:#7fd6a8}
+.user-chevron{color:var(--muted);font-size:20px;flex:none}
+.login-demo-note{font-size:12.5px;color:var(--muted);background:var(--muted-bg);
+  border:1px solid var(--border);border-radius:12px;padding:11px 14px;line-height:1.55}
+
+/* PIN screen */
+.pin-wrap{min-height:100dvh;display:grid;place-items:center;padding:20px 16px;
+  background:radial-gradient(620px 420px at 90% -10%,rgba(201,162,39,.35),transparent 60%),
+    radial-gradient(640px 480px at -10% 110%,rgba(14,149,148,.45),transparent 60%),
+    linear-gradient(160deg,var(--green-deep),var(--green) 60%,#0d7a52)}
+.pin-card{background:var(--card);color:var(--text);width:100%;max-width:400px;border-radius:24px;
+  padding:28px 28px 22px;text-align:center;box-shadow:0 28px 70px rgba(0,0,0,.38)}
+.pin-logo{width:64px;height:64px}
+.pin-avatar{display:grid;place-items:center;width:58px;height:58px;margin:-34px auto 8px;border-radius:50%;
+  background:linear-gradient(135deg,var(--green),var(--teal));color:#fff;font-weight:800;font-size:19px;
+  border:3px solid var(--card);box-shadow:0 8px 20px rgba(11,93,59,.35);position:relative}
+.pin-card h1{font-size:23px;margin:4px 0 4px}
+.pin-sub{color:var(--muted);font-size:14px;margin:0 0 4px}
+.pin-user{font-size:12.5px;color:var(--green);font-weight:700;margin:0 0 14px}
+html[data-theme="dark"] .pin-user{color:#7fd6a8}
+.pin-dots{display:flex;justify-content:center;gap:12px;margin:8px 0 14px}
+.pin-dot{width:15px;height:15px;border-radius:50%;border:2px solid var(--border);background:transparent;transition:all .12s ease}
+.pin-dot.optional{opacity:.45}
+.pin-dot.filled{background:var(--green);border-color:var(--green);transform:scale(1.15)}
+.pin-input{width:180px;max-width:100%;text-align:center;letter-spacing:6px;font-size:17px;padding:9px 12px;
+  border:1.5px solid var(--border);border-radius:12px;background:var(--bg);color:var(--text);font:inherit}
+.pin-input:focus{outline:2px solid var(--teal);border-color:var(--teal)}
+.pin-msg{min-height:22px;color:var(--danger);font-size:13.5px;font-weight:600;margin:9px 0 4px}
+.pin-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:288px;margin:8px auto 16px}
+.pin-key{height:60px;border-radius:16px;border:1.5px solid var(--border);background:var(--bg);color:var(--text);
+  font:inherit;font-size:22px;font-weight:700;cursor:pointer;transition:all .1s ease;-webkit-tap-highlight-color:transparent}
+.pin-key:hover:not(:disabled){border-color:var(--teal);background:var(--green-soft)}
+html[data-theme="dark"] .pin-key:hover:not(:disabled){background:#123324}
+.pin-key:active:not(:disabled){transform:scale(.95);background:var(--green);color:#fff}
+.pin-key:disabled{opacity:.45;cursor:not-allowed}
+.pin-key-alt{font-size:18px;color:var(--muted)}
+.pin-submit{width:100%;justify-content:center;padding:14px;font-size:16px;border-radius:14px}
+.pin-links{margin-top:12px}
+.pin-link{background:none;border:none;color:var(--teal-dark);font:inherit;font-weight:700;font-size:14px;cursor:pointer;padding:6px}
+html[data-theme="dark"] .pin-link{color:#4fc3c2}
+.pin-demo-note{font-size:11.5px;color:var(--muted);line-height:1.55;margin:12px 0 0;
+  border-top:1px solid var(--border);padding-top:11px}
+
+/* Bottom nav (mobile only) */
+.bottom-nav{display:none}
+
+@media(max-width:1020px){
+  .login-split{grid-template-columns:1fr}
+  .login-brand-panel{padding:30px 22px 24px}
+  .login-logo-badge{width:92px;height:92px}
+  .login-logo-badge img{width:82px;height:82px}
+  .login-brand-inner h1{font-size:34px;letter-spacing:5px;margin-top:12px}
+  .login-tagline{font-size:15.5px;margin:10px 0 14px}
+  .login-panel{padding:24px 18px 34px;align-items:flex-start}
+}
+@media(max-width:860px){
+  .sidebar{position:fixed;left:0;top:0;height:100dvh;z-index:70;transform:translateX(-105%);
+    transition:transform .25s ease;margin-left:0;box-shadow:0 0 60px rgba(0,0,0,.45)}
+  html:not(.sidebar-collapsed) .sidebar{margin-left:0}
+  body.sidebar-open .sidebar{transform:translateX(0);margin-left:0}
+  .sidebar-overlay{display:none;position:fixed;inset:0;background:rgba(4,32,20,.55);z-index:65}
+  body.sidebar-open .sidebar-overlay{display:block}
+  .sidebar-close{display:inline-flex}
+  .content{padding:16px 14px 96px}
+  .topbar{padding:8px 12px;gap:8px}
+  .global-search{display:none}
+  .user-text,.role-label,.role-switch,.topbar-btn-label{display:none}
+  .topbar-actions{gap:5px}
+  .topbar .btn{padding:8px 10px}
+  .demo-banner{font-size:12px;padding:7px 10px}
+  .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:60;
+    background:color-mix(in srgb,var(--card) 96%,transparent);backdrop-filter:blur(10px);
+    border-top:1px solid var(--border);box-shadow:0 -8px 28px rgba(7,61,39,.12);
+    padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  .bottom-nav-btn{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:1px;
+    background:none;border:none;font:inherit;color:var(--muted);cursor:pointer;padding:5px 2px;border-radius:12px}
+  .bottom-nav-icon{font-size:19px;line-height:1.15}
+  .bottom-nav-label{font-size:10.5px;font-weight:600;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bottom-nav-btn.active{color:var(--green);background:var(--green-soft)}
+  html[data-theme="dark"] .bottom-nav-btn.active{color:#7fd6a8;background:#123324}
+  .grid-2,.grid-3{grid-template-columns:1fr}
+  .table-wrap table.data{min-width:540px}
+  .app-footer{padding-bottom:86px}
+  .toast{bottom:92px;max-width:calc(100vw - 32px)}
+}
+@media(max-width:640px){
+  .user-grid{grid-template-columns:1fr}
+  .stat-grid{grid-template-columns:1fr}
+  .form-grid{grid-template-columns:1fr}
+  .card{padding:17px 15px}
+  h1{font-size:22px}
+  .page-head{align-items:flex-start}
+  .login-clinic-info{padding:11px 16px}
+  .pin-card{padding:24px 18px 18px;border-radius:20px}
+  .pin-key{height:58px}
+  .modal{max-width:calc(100vw - 24px)}
+  .hw-lh-title h1{font-size:30px}
+  .hw-lh-logo{width:72px;height:72px}
+}
+@media print{.bottom-nav,.demo-banner{display:none!important}.content{padding:0}}

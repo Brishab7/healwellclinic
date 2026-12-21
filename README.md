@@ -11,21 +11,27 @@ attendance & leave, medical documents, expenses, staff/salary, reports with CSV
 exports, Insights/BI (retention, cancellation/no-show, revenue per patient,
 doctor/room utilization), patient queue, exercise library + assessment templates,
 communication log, staff tasks & announcements, notifications with read/unread,
-login history, activity log and backups. Exactly five roles: admin, doctor,
+login history, activity log and backups. Sign-in is email & password or —
+once a team member sets one — a 4–6 digit PIN (select name + keypad, 5 wrong
+attempts lock PIN entry for 60 seconds), with manual + 5-minute inactivity
+screen lock. Exactly five roles: admin, doctor,
 receptionist, accountant, staff — enforced server-side. Audit + roadmap: see `AUDIT.md`.
 
 **Technology:** HTML5, CSS3, vanilla JavaScript, PHP (PDO), MySQL. No frameworks,
 no CDN — runs offline on XAMPP and on normal shared hosting.
 Architecture, permissions and roadmap: see `ARCHITECTURE.md` and `AUDIT.md`.
 
-> **Upgrading an existing install (2026-12-21 advanced):** back up first (Backup
-> page + `uploads/` folder). If `database/migration-2026-12-21.sql` was never
-> applied, import it first; then import `database/migration-2026-12-21-advanced.sql`
-> once in phpMyAdmin. The advanced migration is additive (new tables/columns,
+> **Upgrading an existing install:** back up first (Backup page + `uploads/`
+> folder), then import the migrations **in this order** in phpMyAdmin, skipping
+> any already applied: (1) `database/migration-2026-12-21.sql`,
+> (2) `database/migration-2026-12-21-advanced.sql`,
+> (3) `database/migration-2026-12-21-pin.sql` (PIN login + screen lock;
+> information_schema-guarded, safely re-runnable). Until (3) is applied, PIN
+> features stay hidden with a notice and email/password login works as before. The advanced migration is additive (new tables/columns,
 > `INSERT IGNORE` defaults) and preserves existing data; any account on a removed
 > legacy role is mapped to **staff** (same login/password, never deleted), and
 > legacy stock categories become **supplies**. Fresh installs via `setup.php`
-> already include everything (schema + seed) and need neither migration.
+> already include everything (schema + seed) and need no migration.
 Test status: see `TEST-CHECKLIST.md`.
 
 > **Important:** Free hosting (InfinityFree) is for **demo/testing with fictional data only**.
@@ -86,14 +92,16 @@ healwell-clinic-software/
 ├── assets/css/app.css · assets/js/app.js · assets/images/logo.svg
 ├── config/        config.sample.php · database.php · config.php (created by setup, private)
 ├── includes/      bootstrap · auth · permissions · functions · clinic_ops · bi · notifications · header · footer
-├── auth/          login.php · logout.php
+├── auth/          login.php (password or PIN) · set-pin.php · lock.php ·
+│                  unlock.php · logout.php
 ├── modules/       dashboard patients appointments queue doctors physio exercises
 │                  treatments sessions services billing payments inventory (Equipment
 │                  & Supplies) attendance documents expenses staff reports bi tasks
 │                  communications portal notifications activity backups users settings
 ├── uploads/       patients/ documents/   (web-denied; files served via authenticated PHP)
-└── database/      schema.sql · seed.sql · migration-2026-12-21.sql
-                   migration-2026-12-21-advanced.sql  (web-denied)
+└── database/      schema.sql · seed.sql · migration-2026-12-21.sql ·
+                   migration-2026-12-21-advanced.sql ·
+                   migration-2026-12-21-pin.sql  (web-denied)
 ```
 
 ## Everyday use (quick guide)

@@ -227,4 +227,99 @@
   document.querySelectorAll('[data-print]').forEach(function (btn) {
     btn.addEventListener('click', function () { window.print(); });
   });
+
+  // --- PIN upgrade: login/unlock tabs, keypad, bottom nav, idle lock ---
+  // Method tabs (Email & password | PIN). Panels are separate forms so CSRF
+  // and validation stay server-side per method.
+  var loginTabs = document.querySelectorAll('[data-login-tab]');
+  if (loginTabs.length) {
+    var showPanel = function (name) {
+      loginTabs.forEach(function (tab) {
+        var active = tab.dataset.loginTab === name;
+        tab.classList.toggle('active', active);
+        tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      document.querySelectorAll('[data-login-panel]').forEach(function (panel) {
+        panel.hidden = panel.dataset.loginPanel !== name;
+      });
+    };
+    loginTabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        showPanel(tab.dataset.loginTab);
+        // Remember the front-desk preference on the login page only.
+        if (document.querySelector('input[name="pin_user_id"]')) {
+          try { localStorage.setItem('hw-login-tab', tab.dataset.loginTab); } catch (e) {}
+        }
+      });
+    });
+    // Restore last-used method on login, unless the server just returned an
+    // error for a specific method (that panel must stay visible).
+    if (document.querySelector('input[name="pin_user_id"]')
+        && !document.querySelector('.auth-card .alert-error')) {
+      try {
+        var savedTab = localStorage.getItem('hw-login-tab');
+        if (savedTab === 'pin' || savedTab === 'password') { showPanel(savedTab); }
+      } catch (e) {}
+    }
+  }
+
+  // PIN keypad: feeds the focused [data-pin-input] in the same form
+  // (set-PIN page has two: new + confirm). Typing digits also works.
+  document.querySelectorAll('form[data-pin-form]').forEach(function (form) {
+    var inputs = form.querySelectorAll('[data-pin-input]');
+    if (!inputs.length) { return; }
+    var activeInput = inputs[0];
+    inputs.forEach(function (input) {
+      input.addEventListener('focus', function () { activeInput = input; });
+      input.addEventListener('input', function () {
+        input.value = input.value.replace(/\D/g, '').slice(0, 6);
+      });
+    });
+    form.querySelectorAll('[data-pin-key]').forEach(function (key) {
+      key.addEventListener('click', function () {
+        // If the active field is full and a later PIN field is empty
+        // (confirm), move on to it automatically.
+        if (activeInput.value.length >= 6) {
+          for (var i = 0; i < inputs.length; i++) {
+            if (inputs[i].value.length < 6) { activeInput = inputs[i]; break; }
+          }
+        }
+        var action = key.dataset.pinKey;
+        if (action === 'clear') { activeInput.value = ''; }
+        else if (action === 'back') { activeInput.value = activeInput.value.slice(0, -1); }
+        else if (activeInput.value.length < 6) { activeInput.value += action; }
+        activeInput.focus();
+      });
+    });
+  });
+
+  // Mobile bottom nav "More" opens the sidebar drawer.
+  var bottomMore = document.getElementById('bottomNavMore');
+  if (bottomMore) {
+    bottomMore.addEventListener('click', function () {
+      document.body.classList.add('sidebar-open');
+    });
+  }
+
+  // Inactivity screen lock: PIN-protected sessions lock after the interval
+  // the server put on <body data-pin-idle-lock="300">. Activity resets it;
+  // locking posts the topbar lock form (CSRF included) like the button does.
+  var idleSeconds = parseInt(document.body.dataset.pinIdleLock || '0', 10);
+  var lockForm = document.getElementById('lockScreenForm');
+  if (idleSeconds > 0 && lockForm) {
+    var idleTimer = null;
+    var lockNow = function () {
+      var reason = document.getElementById('lockReason');
+      if (reason) { reason.value = 'inactivity'; }
+      lockForm.submit();
+    };
+    var armIdleTimer = function () {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(lockNow, idleSeconds * 1000);
+    };
+    ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(function (eventName) {
+      document.addEventListener(eventName, armIdleTimer, { passive: true });
+    });
+    armIdleTimer();
+  }
 })();

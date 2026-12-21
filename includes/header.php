@@ -34,6 +34,7 @@ function nav_icon(string $name): string
         'communications' => '<path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/>',
         'bi' => '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
         'portal' => '<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/>',
+        'lock' => '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><circle cx="12" cy="16" r="1.6"/>',
     ];
     $p = $paths[$name] ?? $paths['dashboard'];
     return '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $p . '</svg>';
@@ -75,6 +76,9 @@ $brandTagline = setting('brand_tagline', 'Clinic Management') ?: 'Clinic Managem
 $themeDefault = in_array(setting('theme_default', 'light'), ['light', 'dark'], true) ? setting('theme_default', 'light') : 'light';
 $brandPrimary = preg_match('/^#[0-9a-fA-F]{6}$/', setting('brand_primary_color', '')) ? setting('brand_primary_color') : '';
 $brandAccent = preg_match('/^#[0-9a-fA-F]{6}$/', setting('brand_accent_color', '')) ? setting('brand_accent_color') : '';
+// PIN state for the lock button / reminder banner (hidden pre-migration).
+$pinReady = $user ? pin_columns_exist() : false;
+$hasPin = $pinReady && !empty($user['has_pin']);
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="<?= e($themeDefault) ?>">
@@ -90,7 +94,7 @@ $brandAccent = preg_match('/^#[0-9a-fA-F]{6}$/', setting('brand_accent_color', '
 if(localStorage.getItem('hw-sidebar')==='collapsed'){document.documentElement.classList.add('sidebar-collapsed');}}catch(e){}})();
 </script>
 </head>
-<body>
+<body<?= $hasPin ? ' data-pin-idle-lock="' . HW_PIN_IDLE_LOCK_SECONDS . '"' : '' ?>>
 <div class="app-shell">
   <aside class="sidebar" id="sidebar">
     <a class="brand" href="<?= e(url('modules/dashboard/')) ?>">
@@ -127,6 +131,15 @@ if(localStorage.getItem('hw-sidebar')==='collapsed'){document.documentElement.cl
           <?= nav_icon('bell') ?>
           <?php if ($notifCount > 0): ?><span class="dot-badge"><?= (int)$notifCount ?></span><?php endif; ?>
         </a>
+        <?php if ($hasPin): ?>
+        <form method="post" action="<?= e(url('auth/lock.php')) ?>" id="lockScreenForm" class="topbar-lock-form">
+          <?= csrf_field() ?>
+          <input type="hidden" name="reason" value="manual" id="lockReason">
+          <button class="icon-btn" type="submit" aria-label="Lock screen" title="Lock screen (PIN to unlock)">
+            <?= nav_icon('lock') ?>
+          </button>
+        </form>
+        <?php endif; ?>
         <button class="icon-btn" id="themeToggle" aria-label="Toggle dark mode" type="button">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5z"/></svg>
         </button>
@@ -137,6 +150,13 @@ if(localStorage.getItem('hw-sidebar')==='collapsed'){document.documentElement.cl
           </button>
           <div class="user-dropdown" id="userDropdown">
             <a href="<?= e(url('modules/settings/profile.php')) ?>">My profile &amp; password</a>
+            <?php if ($pinReady): ?><a href="<?= e(url('modules/settings/profile.php#login-pin')) ?>"><?= $hasPin ? 'Change login PIN' : 'Set login PIN' ?></a><?php endif; ?>
+            <?php if ($hasPin): ?>
+            <form method="post" action="<?= e(url('auth/lock.php')) ?>">
+              <?= csrf_field() ?><input type="hidden" name="reason" value="manual">
+              <button type="submit" class="dropdown-btn">Lock screen</button>
+            </form>
+            <?php endif; ?>
             <?php if (can('settings.manage')): ?><a href="<?= e(url('modules/settings/')) ?>">Clinic settings</a><?php endif; ?>
             <form method="post" action="<?= e(url('auth/logout.php')) ?>">
               <?= csrf_field() ?>
@@ -160,3 +180,9 @@ if(localStorage.getItem('hw-sidebar')==='collapsed'){document.documentElement.cl
       <?php foreach (take_flashes() as $flash): ?>
         <div class="alert alert-<?= e($flash['type']) ?>" role="alert"><?= e($flash['message']) ?></div>
       <?php endforeach; ?>
+      <?php if ($pinReady && !$hasPin): ?>
+        <div class="pin-reminder" role="note">
+          <span><strong>Set a login PIN</strong> for fast front-desk sign-in and automatic screen lock.</span>
+          <a class="btn btn-sm btn-primary" href="<?= e(url('modules/settings/profile.php#login-pin')) ?>">Set PIN</a>
+        </div>
+      <?php endif; ?>

@@ -59,7 +59,24 @@ function prevRange(r){const len=Math.round((parseDate(r.to)-parseDate(r.from))/8
   return{from:addDays(r.from,-len),to:addDays(r.from,-1),label:'Previous '+len+'d'}}
 const QUEUE_FLOW=['Scheduled','Arrived','Checked In','Waiting','In Consultation','In Treatment','Completed'];
 const nextQueueStatus=st=>{const i=QUEUE_FLOW.indexOf(st);return i>=0&&i<QUEUE_FLOW.length-1?QUEUE_FLOW[i+1]:null};
-if(typeof module!=='undefined'&&module.exports)module.exports={dateRangeFor,inRange,invoiceCalc,findDuplicates,findConflict,stockStatus,paginate,toCSV,addDays,levenshtein,pct,prevRange,nextQueueStatus,QUEUE_FLOW};
+/* PIN lock (demo): only a salted SHA-256 hash is stored, never the PIN itself. */
+const pinValid=pin=>/^\d{4,6}$/.test(String(pin||''));
+async function hashPin(username,pin){
+  const subtle=(typeof crypto!=='undefined'&&crypto.subtle)||(typeof globalThis!=='undefined'&&globalThis.crypto&&globalThis.crypto.subtle);
+  if(!subtle)throw new Error('crypto.subtle unavailable (needs a secure context)');
+  const data=new TextEncoder().encode('healwell-demo-pin:'+username+':'+pin);
+  const buf=await subtle.digest('SHA-256',data);
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+const verifyPinHash=async(username,pin,hash)=>!!hash&&(await hashPin(username,pin))===hash;
+const PIN_MAX_FAILS=5,PIN_LOCKOUT_MS=60000;
+function registerPinFailure(rec,now){
+  const fails=((rec&&rec.fails)||0)+1;
+  if(fails>=PIN_MAX_FAILS)return{...(rec||{}),fails:0,lockedUntil:now+PIN_LOCKOUT_MS,locked:true};
+  return{...(rec||{}),fails,lockedUntil:0,locked:false};
+}
+const pinLockRemaining=(rec,now)=>Math.max(0,Math.ceil((((rec&&rec.lockedUntil)||0)-now)/1000));
+if(typeof module!=='undefined'&&module.exports)module.exports={dateRangeFor,inRange,invoiceCalc,findDuplicates,findConflict,stockStatus,paginate,toCSV,addDays,levenshtein,pct,prevRange,nextQueueStatus,QUEUE_FLOW,pinValid,hashPin,verifyPinHash,registerPinFailure,pinLockRemaining,PIN_MAX_FAILS,PIN_LOCKOUT_MS};
 
 /* ---------- Seed (fictional DEMO data) ---------- */
 const SERVICES=['Initial Consultation','Sports Injury Rehabilitation','Stroke Rehabilitation','Muscle Rehabilitation','Posture Correction','Physiotherapy Session','10-Session Physio Package','Stroke Rehab Package'];
@@ -283,7 +300,7 @@ function seed(){return{
 }}
 /* ---------- Load + migrate (merge defaults, never crash) ---------- */
 const KEY='healwell_demo_v2';
-const store=(typeof localStorage!=='undefined')?localStorage:{getItem:()=>null,setItem:()=>{}};
+const store=(typeof localStorage!=='undefined')?localStorage:{getItem:()=>null,setItem:()=>{},removeItem:()=>{}};
 let db;try{db=JSON.parse(store.getItem(KEY))||seed()}catch(e){db=seed()}
 (function migrate(){
   const s=seed();
@@ -320,6 +337,217 @@ const PERMS={
  Staff:{views:['dashboard','appointments','queue','equipment','staff'],label:'Staff',desc:'Tasks, schedule, equipment & supplies, attendance.'}};
 const NAV=[['dashboard','▦ Dashboard'],['patients','♟ Patients'],['appointments','📅 Appointments'],['queue','🧑‍🤝‍🧑 Reception Queue'],['physio','✚ Physio'],['exercises','🏃 Exercise Library'],['billing','🧾 Billing'],['equipment','🛠 Equipment & Supplies'],['expenses','💸 Expenses'],['reports','📊 Reports'],['staff','👥 Staff & Tasks'],['portal','🪪 Patient Portal'],['settings','⚙ Settings']];
 let role=null,view='dashboard',query='';
+/* ---------- Demo PIN lock: per-user PIN, hash-only storage, lockout, auto-lock ---------- */
+const PIN_KEY='healwell_demo_pins_v1'; /* separate from db: never in JSON export/backup */
+let currentUser=null,locked=false,lockedUser=null,pinCtx=null,pinTimer=null,autoLockTimer=null;
+const AUTO_LOCK_MS=5*60*1000;
+function loadPins(){try{return JSON.parse(store.getItem(PIN_KEY))||{}}catch(e){return{}}}
+function savePins(p){store.setItem(PIN_KEY,JSON.stringify(p))}
+const pinRecord=u=>loadPins()[u.username]||null;
+const userName=u=>sname(u.staffId);
+const initialsOf=name=>String(name||'?').split(/\s+/).map(w=>w[0]).filter(Boolean).slice(0,2).join('').toUpperCase();
+function cleanupPin(){if(pinTimer){clearInterval(pinTimer);pinTimer=null}
+  if(typeof document!=='undefined'&&pinCtx&&pinCtx.keyHandler)document.removeEventListener('keydown',pinCtx.keyHandler);
+  pinCtx=null}
+function beginPin(user,purpose){
+  if(!user)return;
+  if(user.active!=='Yes'){toast('⛔ '+user.username+' is inactive in this demo');return}
+  if(typeof document!=='undefined')document.querySelectorAll('.modal-bg').forEach(m=>m.remove());
+  const has=!!(pinRecord(user)&&pinRecord(user).hash);
+  const stage=purpose==='change'?(has?'current':'set1'):(has?'enter':'set1');
+  pinCtx={user,purpose,stage,buf:'',tempHash:null,msg:'',busy:false,justSet:false};
+  render();
+}
+function cancelPin(){
+  const p=pinCtx&&pinCtx.purpose;cleanupPin();
+  if(p==='login'){render();return} /* back to user list */
+  render(); /* switch/change/unlock-cancel returns to current screen state */
+}
+function lockApp(manual){
+  if(!role||!currentUser||pinCtx)return;
+  locked=true;lockedUser=currentUser;
+  if(autoLockTimer){clearTimeout(autoLockTimer);autoLockTimer=null}
+  beginPin(currentUser,'unlock');
+  if(!manual)toast('🔒 Locked after 5 minutes of inactivity (demo)');
+}
+function resetAutoLock(){
+  if(autoLockTimer)clearTimeout(autoLockTimer);
+  if(!role||locked||pinCtx)return;
+  autoLockTimer=setTimeout(()=>lockApp(false),AUTO_LOCK_MS);
+}
+if(typeof document!=='undefined'){
+  ['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,()=>{
+    if(role&&!locked&&!pinCtx)resetAutoLock();
+  },{passive:true}));
+}
+function pinSuccess(){
+  const {user,purpose,justSet}=pinCtx;cleanupPin();
+  if(purpose==='change'){render();toast('✅ PIN changed for '+user.username+' (demo)');resetAutoLock();return}
+  if(purpose==='unlock'){locked=false;lockedUser=null;render();
+    toast('🔓 Welcome back, '+userName(user));resetAutoLock();return}
+  currentUser=user;role=user.role;locked=false;lockedUser=null;view='dashboard';user.failed=0;
+  db.loginHistory.unshift({id:Date.now(),username:user.username,role:user.role,date:today(),
+    time:new Date().toTimeString().slice(0,5),status:'Success',device:'Demo browser (PIN)'});
+  logAct((purpose==='switch'?'Switched to ':'Logged in as ')+user.username+' ('+role+', PIN verified, demo)');
+  save();render();
+  toast((justSet?'✅ PIN set. ':'')+'Welcome, '+userName(user)+' — '+PERMS[role].label);
+  resetAutoLock();
+}
+async function submitPin(){
+  if(!pinCtx||pinCtx.busy)return;
+  const ctx=pinCtx,user=ctx.user,pin=ctx.buf;
+  const setMsg=m=>{ctx.msg=m;if(ctx.update)ctx.update()};
+  if(!pinValid(pin)){setMsg('Enter a 4–6 digit PIN.');return}
+  const pins=loadPins(),rec=pins[user.username]||{};
+  if((ctx.stage==='enter'||ctx.stage==='current')&&pinLockRemaining(rec,Date.now())>0){
+    setMsg('Too many wrong attempts. Try again in '+pinLockRemaining(rec,Date.now())+'s.');return}
+  ctx.busy=true;if(ctx.update)ctx.update();
+  try{
+    if(ctx.stage==='set1'){ctx.tempHash=await hashPin(user.username,pin);
+      ctx.stage='set2';ctx.buf='';ctx.msg='';ctx.busy=false;render();return}
+    if(ctx.stage==='set2'){
+      const h=await hashPin(user.username,pin);
+      if(h!==ctx.tempHash){ctx.stage='set1';ctx.tempHash=null;ctx.buf='';ctx.busy=false;
+        ctx.msg='PINs did not match — start again.';render();return}
+      const p2=loadPins();p2[user.username]={hash:ctx.tempHash,fails:0,lockedUntil:0};savePins(p2);
+      ctx.justSet=ctx.purpose!=='change';ctx.busy=false;pinSuccess();return}
+    /* enter / current: verify against stored hash */
+    const ok=await verifyPinHash(user.username,pin,rec.hash);
+    if(ok){const p2=loadPins();p2[user.username]={...rec,fails:0,lockedUntil:0};savePins(p2);
+      if(ctx.stage==='current'){ctx.stage='set1';ctx.buf='';ctx.msg='';ctx.busy=false;render();return}
+      ctx.busy=false;pinSuccess();return}
+    const next=registerPinFailure(rec,Date.now());
+    const p2=loadPins();p2[user.username]={hash:rec.hash,fails:next.fails,lockedUntil:next.lockedUntil};savePins(p2);
+    user.failed=(user.failed||0)+1;
+    db.loginHistory.unshift({id:Date.now(),username:user.username,role:user.role,date:today(),
+      time:new Date().toTimeString().slice(0,5),status:'Failed — wrong PIN (demo)',device:'Demo browser (PIN)'});
+    save();ctx.buf='';ctx.busy=false;
+    ctx.msg=next.locked?'Too many wrong attempts — locked for 60 seconds.'
+      :'Wrong PIN. '+(PIN_MAX_FAILS-next.fails)+' attempt(s) left before a 60s lockout.';
+    render();
+  }catch(e){ctx.busy=false;setMsg('PIN check needs a secure (HTTPS) page in this browser.')}
+}
+function pinTitles(ctx){
+  const name=userName(ctx.user);
+  if(ctx.stage==='set1')return ctx.purpose==='change'?['Set a new PIN','Choose a new 4–6 digit PIN for '+ctx.user.username+'.']
+    :['Create your PIN','First time for '+name+' — choose a 4–6 digit PIN. You will use it to unlock this demo.'];
+  if(ctx.stage==='set2')return['Confirm your PIN','Enter the same PIN again to confirm.'];
+  if(ctx.stage==='current')return['Change PIN','Enter your current PIN first, '+name+'.'];
+  if(ctx.purpose==='unlock')return['Welcome back, '+name,'Enter your PIN to unlock.'];
+  if(ctx.purpose==='switch')return['Switch to '+name,'Enter '+ctx.user.username+'’s PIN to switch — no free switching.'];
+  return['Enter your PIN','Welcome, '+name+' — enter your PIN to continue.'];
+}
+function renderPinScreen(app){
+  const ctx=pinCtx,user=ctx.user,[title,sub]=pinTitles(ctx);
+  const rec=pinRecord(user)||{},remain=pinLockRemaining(rec,Date.now());
+  const primary=ctx.stage==='set1'?'Continue':ctx.stage==='set2'?(ctx.purpose==='change'?'Save new PIN':'Set PIN & enter')
+    :ctx.stage==='current'?'Verify PIN':ctx.purpose==='unlock'?'Unlock':'Enter demo';
+  app.innerHTML=`<div class="pin-wrap"><div class="pin-card">
+    <img class="pin-logo" src="assets/healwell-logo.svg" alt="HealWell">
+    <span class="pin-avatar">${esc(initialsOf(userName(user)))}</span>
+    <h1>${esc(title)}</h1><p class="pin-sub">${esc(sub)}</p>
+    <p class="pin-user">${esc(userName(user))} · ${esc(PERMS[user.role].label)} · ${esc(user.username)}</p>
+    <div class="pin-dots" id="pinDots" aria-label="PIN entry"></div>
+    <input id="pinInput" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]*"
+      maxlength="6" autocomplete="off" placeholder="PIN (4–6 digits)" aria-label="PIN" value="${esc(ctx.buf)}">
+    <p class="pin-msg" id="pinMsg" role="alert">${esc(remain>0?'Too many wrong attempts. Try again in '+remain+'s.':ctx.msg)}</p>
+    <div class="pin-pad" id="pinPad">
+      ${[1,2,3,4,5,6,7,8,9].map(n=>`<button type="button" class="pin-key" data-pin-key="${n}">${n}</button>`).join('')}
+      <button type="button" class="pin-key pin-key-alt" data-pin-key="clear">C</button>
+      <button type="button" class="pin-key" data-pin-key="0">0</button>
+      <button type="button" class="pin-key pin-key-alt" data-pin-key="back" aria-label="Backspace">⌫</button>
+    </div>
+    <button class="btn btn-primary pin-submit" id="pinSubmit">${primary}</button>
+    <div class="pin-links">
+      ${ctx.purpose==='unlock'?`<button type="button" class="pin-link" id="pinSwitchUser">Switch user</button>`
+        :`<button type="button" class="pin-link" id="pinCancel">${ctx.purpose==='login'?'← Choose a different user':'Cancel'}</button>`}
+    </div>
+    <p class="pin-demo-note">🧪 DEMO only — your PIN is stored only as a salted SHA-256 hash in this browser
+      (never as plain text, never in data exports). 5 wrong tries = 60-second lockout.</p>
+  </div></div>`;
+  const dots=document.getElementById('pinDots'),input=document.getElementById('pinInput'),
+        msg=document.getElementById('pinMsg'),submit=document.getElementById('pinSubmit');
+  ctx.update=()=>{
+    dots.innerHTML=[0,1,2,3,4,5].map(i=>`<span class="pin-dot ${i<ctx.buf.length?'filled':''} ${i>=4?'optional':''}"></span>`).join('');
+    if(input.value!==ctx.buf)input.value=ctx.buf;
+    const r=pinLockRemaining(pinRecord(user)||{},Date.now());
+    msg.textContent=r>0?'Too many wrong attempts. Try again in '+r+'s.':ctx.msg;
+    const dis=r>0||ctx.busy;
+    submit.disabled=dis||!pinValid(ctx.buf);
+    app.querySelectorAll('.pin-key').forEach(k=>k.disabled=dis);
+    input.disabled=dis;
+  };
+  const press=k=>{
+    if(pinLockRemaining(pinRecord(user)||{},Date.now())>0)return;
+    if(k==='back')ctx.buf=ctx.buf.slice(0,-1);
+    else if(k==='clear')ctx.buf='';
+    else if(/^\d$/.test(k)&&ctx.buf.length<6)ctx.buf+=k;
+    ctx.msg='';ctx.update();
+    if(ctx.buf.length===6)submitPin();
+  };
+  app.querySelectorAll('[data-pin-key]').forEach(b=>b.onclick=()=>press(b.dataset.pinKey));
+  input.oninput=()=>{ctx.buf=input.value.replace(/\D/g,'').slice(0,6);ctx.msg='';ctx.update();
+    if(ctx.buf.length===6)submitPin()};
+  submit.onclick=()=>submitPin();
+  const cancel=document.getElementById('pinCancel');if(cancel)cancel.onclick=cancelPin;
+  const sw=document.getElementById('pinSwitchUser');
+  if(sw)sw.onclick=()=>{cleanupPin();role=null;currentUser=null;render()};
+  ctx.keyHandler=e=>{
+    if(!pinCtx)return;
+    if(e.key==='Enter'){e.preventDefault();submitPin();return}
+    if(e.target===input)return; /* input event handles typing */
+    if(/^\d$/.test(e.key))press(e.key);
+    else if(e.key==='Backspace'){e.preventDefault();press('back')}
+    else if(e.key==='Escape'&&ctx.purpose!=='unlock')cancelPin();
+  };
+  document.addEventListener('keydown',ctx.keyHandler);
+  if(pinTimer)clearInterval(pinTimer);
+  pinTimer=setInterval(()=>{if(pinCtx&&pinCtx.update)pinCtx.update()},500);
+  ctx.update();
+}
+function renderLogin(app){
+  const pins=loadPins();
+  app.innerHTML=`<div class="login-split">
+   <aside class="login-brand-panel">
+     <div class="login-brand-inner">
+       <span class="login-logo-badge"><img src="assets/healwell-logo.svg" alt="HealWell logo"></span>
+       <h1>HEALWELL</h1><p class="login-tagline-sub">HEALTHCARE PVT LTD</p>
+       <p class="login-tagline">Compassionate care, smarter clinic management.</p>
+       <div class="login-clinic-info">
+         <p>📍 Malepatan-5, Pokhara</p>
+         <p>🕗 Sunday–Friday · 8:00 AM – 8:00 PM</p>
+         <p>🌿 Saturday closed</p>
+         <p>📞 ${esc(db.settings.phone)}</p>
+       </div>
+       <span class="login-demo-badge">🧪 DEMO PREVIEW — fictional data</span>
+     </div>
+   </aside>
+   <main class="login-panel">
+     <div class="login-panel-inner">
+       <h2>Welcome back</h2>
+       <p class="muted">Select your account, then enter your PIN. First time? You will set your PIN (4–6 digits).</p>
+       ${locked&&lockedUser?`<button class="btn btn-ghost btn-sm" id="backToLock">← Back to lock screen (${esc(lockedUser.username)})</button>`:''}
+       <div class="user-grid">
+       ${db.users.map(u=>{const has=!!(pins[u.username]&&pins[u.username].hash);return `
+         <button type="button" class="user-card" data-login-user="${esc(u.username)}" ${u.active!=='Yes'?'disabled':''}>
+           <span class="user-avatar">${esc(initialsOf(userName(u)))}</span>
+           <span class="user-card-main"><b>${esc(userName(u))}</b>
+             <small>${esc(PERMS[u.role]?PERMS[u.role].label:u.role)} · ${esc(u.username)}</small></span>
+           <span class="pin-chip ${has?'set':''}">${u.active!=='Yes'?'Inactive':has?'🔒 PIN set':'Set PIN'}</span>
+           <span class="user-chevron">›</span>
+         </button>`}).join('')}
+       </div>
+       <p class="login-demo-note">🧪 <b>Demo note:</b> fictional data only, saved in this browser. Each demo user has their own PIN,
+       stored only as a salted SHA-256 hash — never plain text and never included in exports. The real HEALWELL software is PHP/MySQL.</p>
+     </div>
+   </main></div>`;
+  app.querySelectorAll('[data-login-user]').forEach(b=>b.onclick=()=>{
+    const u=db.users.find(x=>x.username===b.dataset.loginUser);
+    if(u)beginPin(u,'login')});
+  const back=document.getElementById('backToLock');
+  if(back)back.onclick=()=>beginPin(lockedUser,'unlock');
+}
+
 const ui={preset:'month',from:offset(-30),to:today(),apptMode:'daily',apptAnchor:today(),
   invFilter:'All',physioPatient:1,portalPatient:1,exRegion:'All',queueDate:today(),report:{type:'invoices',from:offset(-90),to:today(),q:'',sort:'date-desc',page:1}};
 const can=v=>!!role&&PERMS[role].views.includes(v);
@@ -366,45 +594,66 @@ function range(){return dateRangeFor(ui.preset,{from:ui.from,to:ui.to})}
 function paymentsIn(r){const out=[];db.invoices.forEach(i=>(i.payments||[]).forEach(p=>{if(inRange(p.date,r))out.push({...p,invoiceId:i.id,patientId:i.patientId})}));return out}
 function render(){
   applyTheme();const app=document.getElementById('app');
-  if(!role){app.innerHTML=`<div class="login-wrap"><div class="login-card">
-    <img src="assets/logo.svg" width="58" height="58" alt=""><h1>${esc(db.settings.clinic.split(' ')[0].toUpperCase())}</h1>
-    <p class="muted">Clinic Management Software — <b>Demo Preview</b><br>Fictional DEMO data. Real software is PHP/MySQL.</p>
-    <p><b>Choose a demo role:</b></p><div class="role-grid">
-    ${Object.keys(PERMS).map(r=>`<button class="role-btn" data-role="${esc(r)}"><b>${PERMS[r].label}</b><br><small>${PERMS[r].desc}</small></button>`).join('')}</div>
-    <button class="btn btn-primary" id="loginBtn" style="width:100%;justify-content:center" disabled>Select role to enter demo</button>
-    <p class="small muted">No password needed for demo. Data saves in this browser only.</p></div></div>`;
-    let sel=null;app.querySelectorAll('[data-role]').forEach(b=>b.onclick=()=>{sel=b.dataset.role;
-      app.querySelectorAll('.role-btn').forEach(x=>x.classList.toggle('sel',x===b));
-      const l=document.getElementById('loginBtn');l.disabled=false;l.textContent='Enter as '+sel});
-    document.getElementById('loginBtn').onclick=()=>{role=sel;
-      db.loginHistory.unshift({id:Date.now(),username:(db.users.find(u=>u.role===sel)||{}).username||'demo',role:sel,date:today(),time:new Date().toTimeString().slice(0,5),status:'Success',device:'Demo browser'});
-      logAct('Logged in as '+sel+' (demo)');save();render()};return}
+  document.body.classList.remove('sidebar-open');
+  if(pinCtx){renderPinScreen(app);return}
+  if(!role){renderLogin(app);return}
   const views={dashboard,patients,appointments,queue,physio,exercises,billing,equipment,expenses,reports,staff,portal,settings};
   if(!can(view))view='dashboard';
   const alerts=db.inventory.flatMap(i=>stockStatus(i).map(a=>({i,a})));
+  const navItem=([v,l])=>{const i=l.indexOf(' ');return{icon:l.slice(0,i),label:l.slice(i+1)}};
+  const TOP={Admin:['patients','appointments','billing'],Doctor:['patients','appointments','physio'],
+    Receptionist:['patients','appointments','queue'],Accountant:['billing','expenses','reports'],
+    Staff:['appointments','queue','equipment']};
+  const bottomViews=['dashboard',...(TOP[role]||[]).filter(v=>can(v))];
+  const bottomBtn=v=>{const n=navItem(NAV.find(x=>x[0]===v));
+    return `<button type="button" class="bottom-nav-btn ${view===v?'active':''}" data-view="${v}">
+      <span class="bottom-nav-icon">${n.icon}</span><span class="bottom-nav-label">${esc(n.label)}</span></button>`};
   app.innerHTML=`<div class="demo-banner">🧪 <b>DEMO preview</b> — fictional data only. Real HEALWELL software is PHP/MySQL. <button class="btn btn-sm btn-ghost" id="resetBtn">Reset demo data</button></div>
-  <div class="app-shell"><aside class="sidebar" id="sidebar"><a class="brand" href="#"><img src="assets/logo.svg" width="38" height="38" alt=""><span class="brand-text"><strong>HEALWELL</strong><small>Clinic Management</small></span></a>
+  <div class="app-shell"><div class="sidebar-overlay" id="sidebarOverlay"></div>
+  <aside class="sidebar" id="sidebar"><div class="brand-row"><a class="brand" href="#"><img src="assets/healwell-logo.svg" width="42" height="42" alt=""><span class="brand-text"><strong>HEALWELL</strong><small>Clinic Management</small></span></a>
+  <button class="icon-btn sidebar-close" id="sidebarClose" aria-label="Close menu">✕</button></div>
   <nav class="sidebar-nav">${NAV.filter(([v])=>can(v)).map(([v,l])=>`<a href="#" class="nav-link ${view===v?'active':''}" data-view="${v}">${l}${v==='equipment'&&alerts.length?` <span class="nav-badge">${alerts.length}</span>`:''}</a>`).join('')}</nav>
-  <div class="sidebar-foot">${esc(db.settings.clinic)}<br><span>${esc(db.settings.address)}</span></div></aside>
+  <div class="sidebar-foot">${esc(db.settings.clinic)}<br><span>${esc(db.settings.address)} · Sun–Fri 8–8</span></div></aside>
   <div class="main-wrap"><header class="topbar"><button class="icon-btn" id="menuBtn" aria-label="Menu">☰</button>
   <div class="global-search"><input id="q" placeholder="${can('patients')?'Search patients…':'Patient search not available for this role'}" value="${esc(query)}" ${can('patients')?'':'disabled'}></div>
   <div class="topbar-actions"><button class="icon-btn bell-btn" id="bellBtn" title="Notifications" aria-label="Notifications">🔔${(()=>{const n=db.notifications.filter(x=>!x.read&&(x.role===role||x.role==='All')).length;return n?`<span class="dot-badge">${n}</span>`:''})()}</button>
-  <button class="btn btn-ghost btn-sm" id="themeBtn" title="Toggle light/dark">${db.settings.theme==='dark'?'☀ Light':'🌙 Dark'}</button>
-  <span class="avatar">${esc(role[0])}</span><b>${PERMS[role].label}</b>
-  <select id="roleSwitch" title="Switch demo role">${Object.keys(PERMS).map(r=>`<option ${r===role?'selected':''}>${esc(r)}</option>`).join('')}</select>
+  <button class="btn btn-ghost btn-sm topbar-btn" id="themeBtn" title="Toggle light/dark">${db.settings.theme==='dark'?'☀':'🌙'}<span class="topbar-btn-label"> ${db.settings.theme==='dark'?'Light':'Dark'}</span></button>
+  <button class="btn btn-ghost btn-sm topbar-btn" id="lockBtn" title="Lock now (PIN required to unlock)">🔒<span class="topbar-btn-label"> Lock</span></button>
+  <button class="btn btn-ghost btn-sm topbar-btn" id="changePinBtn" title="Change my PIN">🔑<span class="topbar-btn-label"> PIN</span></button>
+  <span class="avatar">${esc(initialsOf(currentUser?userName(currentUser):role))}</span>
+  <span class="user-text"><b>${esc(currentUser?userName(currentUser):PERMS[role].label)}</b><small class="role-label">${esc(PERMS[role].label)}${currentUser?' · '+esc(currentUser.username):''}</small></span>
+  <select id="roleSwitch" class="role-switch" title="Switch user (their PIN is required)">
+    ${db.users.filter(u=>u.active==='Yes').map(u=>`<option value="${esc(u.username)}" ${currentUser&&u.username===currentUser.username?'selected':''}>${esc(u.username)} · ${esc(u.role)}</option>`).join('')}</select>
   <button class="btn btn-ghost btn-sm" id="logoutBtn">Logout</button></div></header>
   <main class="content" id="content">${views[view]()}</main>
-  <footer class="app-footer"><span>HEALWELL DEMO preview — fictional data</span><span>${today()}</span></footer></div></div>`;
-  app.querySelectorAll('[data-view]').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.view)});
-  document.getElementById('logoutBtn').onclick=()=>{role=null;view='dashboard';render()};
-  document.getElementById('roleSwitch').onchange=e=>{role=e.target.value;view='dashboard';logAct('Switched demo role to '+role);save();render();toast('Now viewing as '+PERMS[role].label)};
-  document.getElementById('resetBtn').onclick=()=>{if(confirm('Reset DEMO data to seed?')){db=seed();save();render();toast('Demo reset')}};
-  document.getElementById('menuBtn').onclick=()=>document.getElementById('sidebar').classList.toggle('open');
+  <footer class="app-footer"><span>HEALWELL DEMO preview — fictional data · auto-locks after 5 min</span><span>${today()}</span></footer></div></div>
+  <nav class="bottom-nav" aria-label="Quick navigation">${bottomViews.map(bottomBtn).join('')}
+    <button type="button" class="bottom-nav-btn" id="bottomMenu"><span class="bottom-nav-icon">☰</span><span class="bottom-nav-label">Menu</span></button></nav>`;
+  app.querySelectorAll('[data-view]').forEach(a=>a.onclick=e=>{e.preventDefault();
+    document.body.classList.remove('sidebar-open');go(a.dataset.view)});
+  document.getElementById('logoutBtn').onclick=()=>{role=null;currentUser=null;locked=false;lockedUser=null;
+    view='dashboard';if(autoLockTimer)clearTimeout(autoLockTimer);render()};
+  document.getElementById('roleSwitch').onchange=e=>{
+    const u=db.users.find(x=>x.username===e.target.value);
+    if(!u||(currentUser&&u.username===currentUser.username)){render();return}
+    beginPin(u,'switch')}; /* target user's PIN required — no free switching */
+  document.getElementById('lockBtn').onclick=()=>lockApp(true);
+  document.getElementById('changePinBtn').onclick=()=>{if(currentUser)beginPin(currentUser,'change')};
+  document.getElementById('resetBtn').onclick=()=>{
+    if(confirm('Reset DEMO data to seed? This also clears ALL demo PINs — every user will set a new PIN on next login.')){
+      db=seed();save();store.removeItem(PIN_KEY);
+      role=null;currentUser=null;locked=false;lockedUser=null;view='dashboard';
+      render();toast('Demo reset — data and PINs cleared')}};
+  const toggleSidebar=()=>document.body.classList.toggle('sidebar-open');
+  document.getElementById('menuBtn').onclick=toggleSidebar;
+  document.getElementById('bottomMenu').onclick=toggleSidebar;
+  document.getElementById('sidebarClose').onclick=()=>document.body.classList.remove('sidebar-open');
+  document.getElementById('sidebarOverlay').onclick=()=>document.body.classList.remove('sidebar-open');
   document.getElementById('bellBtn').onclick=()=>notificationsModal();
   document.getElementById('themeBtn').onclick=()=>{db.settings.theme=db.settings.theme==='dark'?'light':'dark';save();render()};
   const q=document.getElementById('q');q.oninput=()=>{query=q.value;if(can('patients')){view='patients';render();
     const n=document.getElementById('q');n.focus();n.setSelectionRange(n.value.length,n.value.length)}};
-  bind();
+  bind();resetAutoLock();
 }
 function filterBar(){const r=range();
   return `<section class="card filter-bar"><div class="preset-row" role="group" aria-label="Date filter">
@@ -1087,7 +1336,14 @@ function settings(){
   const crud=(kind,id)=>`<div class="row-actions"><button class="btn btn-sm" data-act="edit-${kind}" data-id="${id}">Edit</button>
     <button class="btn btn-sm btn-danger" data-act="del-${kind}" data-id="${id}">Delete</button></div>`;
   return head('Settings','Clinic setup, departments, rooms, pricing, hours, policies, invoices & users (DEMO)')+
-  `<section class="card"><form id="settingsForm"><h2>Clinic branding</h2><div class="form-grid">
+  `<section class="card security-card"><h2>🔐 My PIN &amp; security (demo)</h2>
+   <p class="muted small">Signed in as <b>${esc(currentUser?userName(currentUser)+' ('+currentUser.username+')':'—')}</b> ·
+   PIN ${currentUser&&pinRecord(currentUser)&&pinRecord(currentUser).hash?'<b>set</b>':'<b>not set</b>'} ·
+   stored only as a salted SHA-256 hash in this browser, never in exports. Auto-lock after 5 minutes of inactivity;
+   5 wrong PIN tries lock that user for 60 seconds.</p>
+   <div class="form-actions"><button class="btn btn-primary btn-sm" data-act="change-pin">🔑 Change my PIN</button>
+   <button class="btn btn-ghost btn-sm" data-act="lock-now">🔒 Lock now</button></div></section>
+  <section class="card"><form id="settingsForm"><h2>Clinic branding</h2><div class="form-grid">
    ${f('clinic','Clinic name')}${f('tagline','Tagline')}${f('address','Address')}${f('phone','Phone')}
    ${f('email','Email (letterhead)')}${f('pan','PAN No. (letterhead)')}
    <div class="field"><label>Accent colour</label><input name="accent" type="color" value="${esc(st.accent||'#0e9594')}"></div>
@@ -1121,13 +1377,14 @@ function settings(){
   <section class="card"><h2>Users & permissions</h2>
    <button class="btn btn-primary btn-sm" data-act="add-user" style="margin-bottom:10px">+ Create user</button>
    <p class="muted small">5 roles only: ${Object.keys(PERMS).map(r=>PERMS[r].label).join(' · ')}. Each role sees only its modules (permission-guarded).</p>
-   ${table(['User','Username','Role','Modules','Active','Last login','Failed',''],
+   ${table(['User','Username','Role','Modules','PIN','Active','Last login','Failed',''],
     db.users.map(u=>[`<b>${esc(sname(u.staffId))}</b>`,esc(u.username),badge(u.role),
      '<span class="small muted">'+esc((PERMS[u.role]?PERMS[u.role].views:[]).join(', '))+'</span>',
+     (pinRecord(u)&&pinRecord(u).hash)?badge('Yes').replace('>Yes<','>PIN set<'):badge('No').replace('>No<','>Not set<'),
      badge(u.active),u.lastLogin||'—',u.failed||0,
      `<div class="row-actions"><button class="btn btn-sm" data-act="edit-user" data-id="${u.id}">Edit / role</button>
       <button class="btn btn-sm" data-act="toggle-user" data-id="${u.id}">${u.active==='Yes'?'Deactivate':'Activate'}</button>
-      <button class="btn btn-sm btn-teal" data-act="reset-user" data-id="${u.id}">Reset password</button></div>`]))}</section>
+      <button class="btn btn-sm btn-teal" data-act="reset-user" data-id="${u.id}">Reset PIN</button></div>`]))}</section>
   <div class="grid-2"><section class="card"><h2>Login history</h2>
    ${table(['Date','Time','Username','Role','Status','Device'],
     db.loginHistory.slice(0,12).map(x=>[x.date,x.time,esc(x.username),esc(x.role),
@@ -1202,6 +1459,8 @@ function assessmentForm(region,pid,type,completeId){
 function handleAct(act,id){
   const numId=isNaN(+id)?id:+id;
   const pt=()=>db.patients.find(x=>x.id===numId);
+  if(act==='change-pin'){if(currentUser)beginPin(currentUser,'change');return}
+  if(act==='lock-now'){lockApp(true);return}
   if(act==='queue-advance'){const a=db.appointments.find(x=>x.id===numId);const nx=a&&nextQueueStatus(a.status);
     if(nx){setAppt(a.id,nx);notify('Receptionist','Queue update (demo)',pname(a.patientId)+' → '+nx+'.')}return}
   if(act==='queue-today'){ui.queueDate=today();render();return}
@@ -1334,11 +1593,11 @@ function handleAct(act,id){
   if(act==='toggle-user'){const u=db.users.find(x=>x.id===numId);
     if(u){u.active=u.active==='Yes'?'No':'Yes';logAct((u.active==='Yes'?'Activated':'Deactivated')+' user '+u.username);save();render()}return}
   if(act==='reset-user'){const u=db.users.find(x=>x.id===numId);if(!u)return;
-    modal('Reset password — '+u.username,
-     `<div class="field"><label>Temporary password (demo only)</label><input value="HealWell@${Math.floor(1000+Math.random()*9000)}" readonly></div>
-      <p class="muted small">Demo only — in real software the user sets a new password securely. Never share real passwords in chat.</p>`,
-     ()=>{u.failed=0;logAct('Reset password for '+u.username+' (demo)');
-       notify(u.role,'Password reset (demo)','Your demo password was reset by Admin.');toast('Password reset (demo)')});return}
+    if(confirm('Clear the demo PIN for '+u.username+'? They will set a new PIN on next login.')){
+      const pins=loadPins();delete pins[u.username];savePins(pins);
+      u.failed=0;logAct('Reset PIN for '+u.username+' (demo)');save();
+      notify(u.role,'PIN reset (demo)','Your demo PIN was cleared by Admin — set a new one at next login.');
+      render();toast('PIN cleared for '+u.username+' (demo)')}return}
 }
 function bind(){
   const on=(s,fn)=>document.querySelectorAll(s).forEach(el=>el.onclick=()=>fn(el));
@@ -1409,7 +1668,7 @@ function bind(){
      <p>${ui.report.from} → ${ui.report.to} · ${rows.length} record(s) · printed ${today()}</p>
      ${table(h,rows.map(r=>r.map(v=>esc(v))))}</div>`,false)};
   const ex=document.getElementById('exportBtn');
-  if(ex)ex.onclick=()=>download(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),'healwell-demo-data.json');
+  if(ex)ex.onclick=()=>{download(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),'healwell-demo-data.json');toast('JSON backup exported — PIN hashes are never included')};
   const sf=document.getElementById('settingsForm');
   if(sf)sf.onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(sf));
     db.settings={...db.settings,...d,fee:+d.fee||600,taxPct:+d.taxPct||0,discountPct:+d.discountPct||0,slot:+d.slot||30,invoiceDueDays:+d.invoiceDueDays||7};logAct('Updated clinic settings');
@@ -1674,5 +1933,5 @@ function downloadCard(pt){
  img.src=qrUrl(pt);
 }
 
-if(typeof module!=='undefined'&&module.exports)Object.assign(module.exports,{PERMS,NAV,seed,biStats,TEMPLATES,REGIONS});
+if(typeof module!=='undefined'&&module.exports)Object.assign(module.exports,{PERMS,NAV,seed,biStats,TEMPLATES,REGIONS,pinValid,hashPin,verifyPinHash,registerPinFailure,pinLockRemaining});
 if(typeof document!=='undefined')render();

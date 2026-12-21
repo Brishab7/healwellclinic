@@ -150,3 +150,32 @@ verification still required on XAMPP:
 - [ ] Patient Portal page: preview shows upcoming appointments/balance/home
       exercise; portal status saves per patient; page clearly states patient
       login is not live yet
+
+- [ ] PIN migration order on existing DB: backup → migration-2026-12-21.sql (if
+      never applied) → migration-2026-12-21-advanced.sql →
+      migration-2026-12-21-pin.sql; re-importing the PIN file is a no-op;
+      before it is applied, login shows the "not enabled" notice and
+      email/password login still works, with no PIN tab/lock button
+- [ ] PIN flow: password login with no PIN prompts set-or-skip (skip = header
+      reminder + prompt again next password login); set PIN, log out, PIN tab
+      lists only PIN-set active users (name + role, no email); correct PIN
+      logs in; 5 wrong PINs lock PIN entry 60s (correct PIN also refused,
+      countdown shown) while password login still works; weak PINs
+      (1234/0000/4321) refused at set/change
+- [ ] Screen lock: topbar lock button and user-menu Lock screen go to unlock;
+      every module URL bounces to unlock while locked; PIN unlock returns to
+      the page you were on; password unlock also works; Log out / switch user
+      works; leaving a PIN session idle 5 minutes locks it (open page and
+      next navigation); a long form POST is not bounced
+- [ ] PIN management: My profile → Login PIN change requires current PIN or
+      password, remove requires the same and turns PIN login/lock off;
+      admin Users page shows PIN set/No PIN/Locked and Reset PIN clears it
+      (user re-prompts at next password login); admin password reset also
+      clears the PIN; Activity Log shows pin_login / pin_login_failed /
+      pin_locked_out / pin_set / pin_change / session_lock / session_unlock
+      and Login history shows PIN success/failed/blocked — never the PIN itself
+- [ ] Design: login split screen (green brand panel; compact header on phone),
+      PIN keypad + user chips usable by touch and keyboard, sidebar/topbar/
+      cards green premium in light + dark, mobile bottom nav (Home/Patients/
+      Visits/Queue/Billing per role + More opens drawer), letterhead bill and
+      membership card print unchanged
