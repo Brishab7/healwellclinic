@@ -7,6 +7,7 @@ $id = (int)($_GET['id'] ?? $_POST['id'] ?? 0);
 $patient = $id ? patient_or_403($id) : null;
 $errors = [];
 $duplicateWarning = null;
+$duplicateMatches = [];
 $values = $patient ?? [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -28,12 +29,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (($lenErr = too_long($label, $val, $max))) { $errors[] = $lenErr; }
     }
 
-    // Returning-patient recognition: same phone already registered?
-    if (!$errors && !$id && empty($_POST['confirm_duplicate'])) {
-        $existing = q_one('SELECT id, full_name, patient_code FROM patients WHERE clinic_id=? AND phone=? ORDER BY id DESC LIMIT 1', [$cid, $phone]);
-        if ($existing) {
-            $duplicateWarning = $existing;
-            $errors[] = 'A patient with this phone number already exists: ' . $existing['full_name'] . ' (' . $existing['patient_code'] . '). Open that record instead, or tick "register anyway" if this is a different person (e.g. family member).';
+    // Duplicate detection (warning, not a hard block — family members share phones):
+    //  1) same phone after normalising +977/977 prefixes, checked against phone AND alt phone
+    //  2) same full name + same date of birth
+    //  3) same full name + same phone last-7-digits (typo-tolerant)
+    if (!$errors && empty($_POST['confirm_duplicate'])) {
+        $normPhone = normalize_phone($phone);
+        $last7 = substr($normPhone, -7);
+        $candidates = q_all(
+            'SELECT id, full_name, patient_code, phone, alt_phone, dob FROM patients
+             WHERE clinic_id = ? AND id <> ?
+               AND (phone LIKE ? OR alt_phone LIKE ? OR LOWER(full_name) = LOWER(?)
+                    OR (? <> '' AND dob = ?))
+             ORDER BY id DESC LIMIT 50',
+            [$cid, $id, '%' . $last7, '%' . $last7, $fullName, $dob, $dob ?: null]
+        );
+        foreach ($candidates as $cand) {
+            $reasons = [];
+            if ($normPhone !== '' && (normalize_phone((string)$cand['phone']) === $normPhone
+                || normalize_phone((string)($cand['alt_phone'] ?? '')) === $normPhone)) {
+                $reasons[] = 'same phone number';
+            }
+            if ($dob !== '' && $cand['dob'] === $dob
+                && mb_strtolower(trim($cand['full_name'])) === mb_strtolower($fullName)) {
+                $reasons[] = 'same name + date of birth';
+            }
+            if ($last7 !== '' && substr(normalize_phone((string)$cand['phone']), -7) === $last7
+                && mb_strtolower(trim($cand['full_name'])) === mb_strtolower($fullName)
+                && !in_array('same phone number', $reasons, true)) {
+                $reasons[] = 'same name + similar phone';
+            }
+            if ($reasons) {
+                $cand['reasons'] = implode(', ', $reasons);
+                $duplicateMatches[] = $cand;
+            }
+        }
+        if ($duplicateMatches) {
+            $duplicateWarning = $duplicateMatches[0];
+            $errors[] = 'Possible duplicate patient found (' . count($duplicateMatches) . ' match(es) listed below). '
+                . 'Open the existing record instead, or tick "register anyway" if this is a different person (e.g. family member sharing a phone).';
         }
     }
 
@@ -95,8 +129,16 @@ $activeNav = 'patients';
 include dirname(__DIR__, 2) . '/includes/header.php';
 ?>
 <?php foreach ($errors as $err): ?><div class="alert alert-error"><?= e($err) ?></div><?php endforeach; ?>
-<?php if ($duplicateWarning): ?>
-  <div class="alert alert-info">Existing record: <a href="<?= e(url('modules/patients/view.php?id=' . $duplicateWarning['id'])) ?>"><?= e($duplicateWarning['full_name']) ?> (<?= e($duplicateWarning['patient_code']) ?>)</a></div>
+<?php if ($duplicateMatches): ?>
+  <div class="alert alert-warning"><strong>Possible duplicate(s) — check before registering:</strong>
+    <ul style="margin:8px 0 0;padding-left:18px">
+    <?php foreach ($duplicateMatches as $m): ?>
+      <li><a href="<?= e(url('modules/patients/view.php?id=' . $m['id'])) ?>"><?= e($m['full_name']) ?> (<?= e($m['patient_code']) ?>)</a>
+        · <?= e($m['phone']) ?><?= $m['dob'] ? ' · DOB ' . e(fmt_date($m['dob'])) : '' ?>
+        — <em><?= e($m['reasons']) ?></em></li>
+    <?php endforeach; ?>
+    </ul>
+  </div>
 <?php endif; ?>
 <form method="post" enctype="multipart/form-data" data-guard-submit>
   <?= csrf_field() ?>
@@ -142,8 +184,8 @@ include dirname(__DIR__, 2) . '/includes/header.php';
     </fieldset>
     <?php endif; ?>
     <div class="field"><label>Remarks (administrative)</label><textarea name="remarks" rows="2"><?= $v('remarks') ?></textarea></div>
-    <?php if ($duplicateWarning): ?>
-      <label class="checkline mb"><input type="checkbox" name="confirm_duplicate" value="1"> This is a different person — register anyway</label>
+    <?php if ($duplicateMatches): ?>
+      <label class="checkline mb"><input type="checkbox" name="confirm_duplicate" value="1"> This is a different person — <?= $id ? 'save anyway' : 'register anyway' ?></label>
     <?php endif; ?>
     <div class="form-actions">
       <button class="btn btn-primary" type="submit"><?= $id ? 'Save changes' : 'Register patient' ?></button>

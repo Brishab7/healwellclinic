@@ -88,3 +88,20 @@ Do not enter real patient data until the XAMPP pilot passes and production hosti
 - Single clinic active (clinic_id architecture ready); no subscription/tenant admin screens yet.
 - Backup is manual download; scheduled automated backups depend on production hosting.
 - Refund is a status + audit entry; money-out should also be recorded in Expenses.
+
+## 2026-12-21 upgrade checks (roles, physio, inventory, attendance, rooms, wallets)
+
+Static checks done in build VM (PHP/MySQL still unavailable there): brace/paren
+balance on all PHP files, SQL placeholder counts for every new INSERT/UPDATE,
+enum/column cross-check PHP↔SQL. Runtime verification still required on XAMPP:
+
+- [ ] Existing DB: backup, import `database/migration-2026-12-21.sql`, old data intact; fresh `setup.php` install also works
+- [ ] Create accountant/lab/pharmacist/staff users; each sees only permitted areas (accountant: no invoice cancel, no clinical; lab/pharmacist/staff: no billing/clinical)
+- [ ] Appointments Daily/Weekly/Monthly + prev/next; same-room overlap blocked, different room allowed, cancelled slot frees room
+- [ ] Physio assessment (pain/ROM/strength/posture/diagnosis/goals/plan) → session pain before/after → recovery summary + print; doctor sees only own assessments
+- [ ] Inventory item + opening stock; stock in/out/adjustment; out beyond balance refused; low-stock + expiry (≤30d and expired) alerts; supplier add
+- [ ] Attendance bulk mark with check-in/out; leave request → admin approve → days marked On leave; receptionist cannot approve
+- [ ] Billing: eSewa/Khalti/FonePay payment with txn reference; fixed-amount discount; discount above Settings max refused for receptionist, allowed for admin; tax off hides tax
+- [ ] Reports: payments/invoices/appointments/patients/expenses/attendance/inventory CSVs for a date range open in Excel
+- [ ] Patient duplicate warning for +977 vs 98… phone and name+DOB; timeline per role; consent record+print; discharge record+print
+- [ ] Settings: rooms list, brand name/colours, default theme, consent text all take effect

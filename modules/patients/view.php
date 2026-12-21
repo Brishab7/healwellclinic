@@ -6,7 +6,7 @@ $cid = clinic_id();
 $id = (int)($_GET['id'] ?? 0);
 $patient = patient_or_403($id);
 $tab = input('tab', 'overview');
-$tabs = ['overview' => 'Overview'];
+$tabs = ['overview' => 'Overview', 'timeline' => 'Timeline'];
 if (can('patients.clinical')) { $tabs['medical'] = 'Medical History'; }
 $tabs['appointments'] = 'Appointments';
 if (can('treatments.view')) { $tabs['treatments'] = 'Treatment Plans'; $tabs['sessions'] = 'Therapy Sessions'; }
@@ -28,6 +28,8 @@ $pageActions = '<a class="btn btn-ghost" href="' . e(url('modules/appointments/f
     . (can('treatments.manage') ? '<a class="btn btn-ghost" href="' . e(url('modules/treatments/form.php?patient_id=' . $id)) . '">+ Treatment plan</a>' : '')
     . (can('patients.manage') ? '<a class="btn btn-primary" href="' . e(url('modules/patients/form.php?id=' . $id)) . '">Edit</a>' : '')
     . (can('patients.manage') ? '<a class="btn btn-ghost" target="_blank" href="' . e(url('modules/patients/card.php?id=' . $id)) . '">💳 Membership Card</a>' : '')
+    . '<a class="btn btn-ghost" target="_blank" href="' . e(url('modules/patients/print.php?id=' . $id . '&type=consent')) . '">Consent form</a>'
+    . (can('patients.clinical') ? '<a class="btn btn-ghost" target="_blank" href="' . e(url('modules/patients/print.php?id=' . $id . '&type=discharge')) . '">Discharge summary</a>' : '')
     . '<button class="btn btn-ghost no-print" type="button" data-print>Print profile</button>';
 include dirname(__DIR__, 2) . '/includes/header.php';
 ?>
@@ -75,6 +77,107 @@ include dirname(__DIR__, 2) . '/includes/header.php';
     <div><dt>Referral source</dt><dd><?= e($patient['referral_source'] ?: '—') ?></dd></div>
     <div><dt>Remarks</dt><dd><?= e($patient['remarks'] ?: '—') ?></dd></div>
   </dl>
+</div>
+
+
+<?php elseif ($tab === 'timeline'): ?>
+<?php
+// Unified patient timeline. Clinical events only for clinical roles, money only for billing roles.
+$events = [];
+$events[] = ['date' => $patient['registered_on'], 'sort' => $patient['registered_on'] . ' 00:00',
+    'title' => 'Patient registered', 'body' => $patient['patient_code'], 'link' => null];
+foreach (q_all("SELECT a.appointment_date, a.start_time, a.type, a.status, d.full_name AS doctor_name
+    FROM appointments a JOIN doctors d ON d.id = a.doctor_id
+    WHERE a.clinic_id = ? AND a.patient_id = ? ORDER BY a.appointment_date DESC LIMIT 100", [$cid, $id]) as $r) {
+    $events[] = ['date' => $r['appointment_date'], 'sort' => $r['appointment_date'] . ' ' . $r['start_time'],
+        'title' => 'Appointment — ' . $r['type'] . ' (' . ucwords(str_replace('_', ' ', $r['status'])) . ')',
+        'body' => fmt_time($r['start_time']) . ' with ' . $r['doctor_name'], 'link' => null];
+}
+if (can('treatments.view')) {
+    foreach (q_all("SELECT id, main_complaint, diagnosis, start_date, status FROM treatment_plans
+        WHERE clinic_id = ? AND patient_id = ? ORDER BY start_date DESC LIMIT 50", [$cid, $id]) as $r) {
+        $events[] = ['date' => $r['start_date'], 'sort' => $r['start_date'] . ' 01:00',
+            'title' => 'Treatment plan — ' . $r['main_complaint'] . ' (' . ucfirst($r['status']) . ')',
+            'body' => $r['diagnosis'] ?: '', 'link' => 'modules/treatments/view.php?id=' . $r['id']];
+    }
+    foreach (q_all("SELECT session_date, session_no, therapy_performed, status FROM therapy_sessions
+        WHERE clinic_id = ? AND patient_id = ? ORDER BY session_date DESC LIMIT 100", [$cid, $id]) as $r) {
+        $events[] = ['date' => $r['session_date'], 'sort' => $r['session_date'] . ' 02:00',
+            'title' => 'Therapy session #' . $r['session_no'] . ' (' . ucfirst($r['status']) . ')',
+            'body' => $r['therapy_performed'] ?: '', 'link' => null];
+    }
+}
+if (can('physio.view') && db_table_exists('physio_assessments')) {
+    foreach (q_all("SELECT id, assessment_date, chief_complaint, pain_scale, status FROM physio_assessments
+        WHERE clinic_id = ? AND patient_id = ? ORDER BY assessment_date DESC LIMIT 50", [$cid, $id]) as $r) {
+        $events[] = ['date' => $r['assessment_date'], 'sort' => $r['assessment_date'] . ' 03:00',
+            'title' => 'Physio assessment — ' . $r['chief_complaint'],
+            'body' => ($r['pain_scale'] !== null ? 'Pain ' . $r['pain_scale'] . '/10 · ' : '') . ucfirst($r['status']),
+            'link' => 'modules/physio/view.php?id=' . $r['id']];
+    }
+    foreach (q_all("SELECT session_date, pain_before, pain_after, therapy_performed FROM physio_sessions
+        WHERE clinic_id = ? AND patient_id = ? ORDER BY session_date DESC LIMIT 100", [$cid, $id]) as $r) {
+        $events[] = ['date' => $r['session_date'], 'sort' => $r['session_date'] . ' 04:00',
+            'title' => 'Physio session — pain ' . ($r['pain_before'] ?? '—') . ' → ' . ($r['pain_after'] ?? '—'),
+            'body' => $r['therapy_performed'] ?: '', 'link' => null];
+    }
+}
+if (can('documents.view')) {
+    foreach (q_all("SELECT id, title, category, created_at FROM documents
+        WHERE clinic_id = ? AND patient_id = ? ORDER BY id DESC LIMIT 50", [$cid, $id]) as $r) {
+        $events[] = ['date' => substr($r['created_at'], 0, 10), 'sort' => $r['created_at'],
+            'title' => 'Document — ' . $r['title'] . ' (' . strtoupper($r['category']) . ')',
+            'body' => '', 'link' => 'modules/documents/download.php?id=' . $r['id'] . '&inline=1'];
+    }
+}
+if (can('billing.view')) {
+    foreach (q_all("SELECT id, invoice_no, invoice_date, total, status FROM invoices
+        WHERE clinic_id = ? AND patient_id = ? ORDER BY invoice_date DESC LIMIT 50", [$cid, $id]) as $r) {
+        $events[] = ['date' => $r['invoice_date'], 'sort' => $r['invoice_date'] . ' 05:00',
+            'title' => 'Invoice ' . $r['invoice_no'] . ' — ' . money($r['total']) . ' (' . ucwords(str_replace('_', ' ', $r['status'])) . ')',
+            'body' => '', 'link' => 'modules/billing/view.php?id=' . $r['id']];
+    }
+    foreach (q_all("SELECT pay.receipt_no, pay.paid_on, pay.amount, pay.method FROM payments pay
+        WHERE pay.clinic_id = ? AND pay.patient_id = ? ORDER BY pay.paid_on DESC LIMIT 50", [$cid, $id]) as $r) {
+        $events[] = ['date' => $r['paid_on'], 'sort' => $r['paid_on'] . ' 06:00',
+            'title' => 'Payment ' . money($r['amount']) . ' via ' . payment_method_label($r['method']),
+            'body' => 'Receipt ' . $r['receipt_no'], 'link' => null];
+    }
+}
+if (db_table_exists('patient_consents')) {
+    foreach (q_all("SELECT consent_type, status, consented_on FROM patient_consents
+        WHERE clinic_id = ? AND patient_id = ? ORDER BY consented_on DESC LIMIT 20", [$cid, $id]) as $r) {
+        $events[] = ['date' => $r['consented_on'], 'sort' => $r['consented_on'] . ' 07:00',
+            'title' => 'Consent ' . $r['status'] . ' — ' . ucfirst($r['consent_type']), 'body' => '', 'link' => null];
+    }
+}
+if (can('patients.clinical') && db_table_exists('patient_discharges')) {
+    foreach (q_all("SELECT discharge_date, diagnosis, outcome FROM patient_discharges
+        WHERE clinic_id = ? AND patient_id = ? ORDER BY discharge_date DESC LIMIT 20", [$cid, $id]) as $r) {
+        $events[] = ['date' => $r['discharge_date'], 'sort' => $r['discharge_date'] . ' 08:00',
+            'title' => 'Discharged' . ($r['diagnosis'] ? ' — ' . $r['diagnosis'] : ''),
+            'body' => $r['outcome'] ?: '', 'link' => null];
+    }
+}
+usort($events, function ($a, $b) { return strcmp($b['sort'], $a['sort']); });
+$events = array_slice($events, 0, 200);
+?>
+<div class="card"><h2>Patient timeline</h2>
+  <p class="muted small">Appointments, treatment, physio, documents, billing, consent and discharge in one chronological view
+  (clinical/money events follow your role permissions).</p>
+  <?php if (!$events): ?><p class="muted">No events yet.</p>
+  <?php else: ?>
+  <ul class="timeline">
+    <?php foreach ($events as $ev): ?>
+    <li>
+      <div class="tl-date"><?= e(fmt_date($ev['date'])) ?></div>
+      <div><?php if ($ev['link']): ?><a href="<?= e(url($ev['link'])) ?>"><strong><?= e($ev['title']) ?></strong></a>
+        <?php else: ?><strong><?= e($ev['title']) ?></strong><?php endif; ?></div>
+      <?php if ($ev['body']): ?><div class="muted small"><?= e($ev['body']) ?></div><?php endif; ?>
+    </li>
+    <?php endforeach; ?>
+  </ul>
+  <?php endif; ?>
 </div>
 
 <?php elseif ($tab === 'medical'): ?>

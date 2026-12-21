@@ -64,7 +64,7 @@ $logo = url('assets/images/healwell-logo.svg');
     <div class="hw-bill-totals">
       <div><span>Subtotal</span><b><?= e(money($invoice['subtotal'])) ?></b></div>
       <?php if ((float)$invoice['discount_amount'] > 0): ?><div><span>Discount (<?= e($invoice['discount_percent']) ?>%)</span><b>− <?= e(money($invoice['discount_amount'])) ?></b></div><?php endif; ?>
-      <?php if ((float)$invoice['tax_amount'] > 0): ?><div><span>Tax (<?= e($invoice['tax_percent']) ?>%)</span><b>+ <?= e(money($invoice['tax_amount'])) ?></b></div><?php endif; ?>
+      <?php if ((float)$invoice['tax_amount'] > 0): ?><div><span><?= e(setting('tax_label', 'Tax') ?: 'Tax') ?> (<?= e($invoice['tax_percent']) ?>%)</span><b>+ <?= e(money($invoice['tax_amount'])) ?></b></div><?php endif; ?>
       <div class="grand"><span>Total</span><span><?= e(money($invoice['total'])) ?></span></div>
       <div><span>Paid</span><b><?= e(money($invoice['paid_amount'])) ?></b></div>
       <div><span>Balance due</span><b><?= e(money($due)) ?></b></div>

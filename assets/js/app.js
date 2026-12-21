@@ -83,8 +83,16 @@
   document.querySelectorAll('form[data-guard-submit]').forEach(function (form) {
     form.addEventListener('submit', function () {
       form.querySelectorAll('button[type="submit"]').forEach(function (btn) {
-        setTimeout(function () { btn.disabled = true; btn.textContent = 'Saving…'; }, 0);
+        setTimeout(function () { btn.dataset.label = btn.textContent; btn.disabled = true; btn.textContent = 'Saving…'; }, 0);
       });
+    });
+  });
+
+  // Back-button (bfcache) restore: re-enable submit buttons disabled by the guard above.
+  window.addEventListener('pageshow', function () {
+    document.querySelectorAll('form[data-guard-submit] button[type="submit"]').forEach(function (btn) {
+      btn.disabled = false;
+      if (btn.dataset.label) { btn.textContent = btn.dataset.label; }
     });
   });
 
@@ -159,7 +167,10 @@
       });
       var discountPct = parseFloat((document.getElementById('discountPercent') || {}).value) || 0;
       var taxPct = parseFloat((document.getElementById('taxPercent') || {}).value) || 0;
-      var discount = subtotal * discountPct / 100;
+      var fixedEl = document.getElementById('discountAmountInput');
+      var discount = fixedEl && fixedEl.value !== ''
+        ? Math.min(subtotal, Math.max(0, parseFloat(fixedEl.value) || 0))
+        : subtotal * discountPct / 100;
       var tax = (subtotal - discount) * taxPct / 100;
       var total = subtotal - discount + tax;
       var set = function (id, v) { var el = document.getElementById(id); if (el) { el.textContent = v.toFixed(2); } };
@@ -205,7 +216,7 @@
         recalc();
       });
     }
-    ['discountPercent', 'taxPercent'].forEach(function (id) {
+    ['discountPercent', 'taxPercent', 'discountAmountInput'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) { el.addEventListener('input', recalc); }
     });

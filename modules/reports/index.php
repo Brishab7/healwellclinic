@@ -73,31 +73,133 @@ $expenseByCat = q_all(
     [$cid, $from, $to]
 );
 
-// CSV export
+// CSV export (date-filtered; outstanding/inventory are current-state snapshots).
+// csv_row() neutralises spreadsheet formula injection in patient/item names.
 $export = input('export');
-if (in_array($export, ['daily', 'services', 'outstanding'], true)) {
+$exportTypes = ['daily', 'services', 'outstanding', 'payments', 'invoices', 'appointments',
+    'patients', 'expenses', 'inventory', 'attendance'];
+if (in_array($export, $exportTypes, true)) {
+    if ($export === 'inventory' && !db_table_exists('inventory_items')) {
+        http_response_code(503);
+        exit('Inventory tables are not installed yet. Import database/migration-2026-12-21.sql first.');
+    }
+    if ($export === 'attendance' && !db_table_exists('staff_attendance')) {
+        http_response_code(503);
+        exit('Attendance tables are not installed yet. Import database/migration-2026-12-21.sql first.');
+    }
     header('Content-Type: text/csv; charset=UTF-8');
     header('Content-Disposition: attachment; filename="healwell-report-' . $export . '-' . $from . '-to-' . $to . '.csv"');
     $out = fopen('php://output', 'w');
     if ($export === 'daily') {
-        fputcsv($out, ['Date', 'Collected (NPR)', 'Payments']);
-        foreach ($daily as $r) { fputcsv($out, [$r['day'], $r['collected'], $r['payments']]); }
+        csv_row($out, ['Date', 'Collected (NPR)', 'Payments']);
+        foreach ($daily as $r) { csv_row($out, [$r['day'], $r['collected'], $r['payments']]); }
     } elseif ($export === 'services') {
-        fputcsv($out, ['Service', 'Items sold', 'Quantity', 'Invoiced (NPR)']);
-        foreach ($serviceWise as $r) { fputcsv($out, [$r['description'], $r['items'], $r['qty'], $r['invoiced']]); }
-    } else {
-        // Export is uncapped; the on-page list above is limited to 100 rows.
+        csv_row($out, ['Service', 'Items sold', 'Quantity', 'Invoiced (NPR)']);
+        foreach ($serviceWise as $r) { csv_row($out, [$r['description'], $r['items'], $r['qty'], $r['invoiced']]); }
+    } elseif ($export === 'payments') {
+        csv_row($out, ['Receipt', 'Date', 'Patient', 'Patient ID', 'Phone', 'Invoice', 'Method', 'Reference', 'Amount (NPR)', 'Received by']);
+        foreach (q_all(
+            "SELECT pay.receipt_no, pay.paid_on, p.full_name, p.patient_code, p.phone, i.invoice_no,
+                    pay.method, pay.reference, pay.amount, u.name AS receiver
+             FROM payments pay JOIN patients p ON p.id = pay.patient_id
+             JOIN invoices i ON i.id = pay.invoice_id LEFT JOIN users u ON u.id = pay.received_by
+             WHERE pay.clinic_id = ? AND pay.paid_on BETWEEN ? AND ? ORDER BY pay.paid_on, pay.id",
+            [$cid, $from, $to]
+        ) as $r) {
+            csv_row($out, [$r['receipt_no'], $r['paid_on'], $r['full_name'], $r['patient_code'], $r['phone'],
+                $r['invoice_no'], payment_method_label($r['method']), $r['reference'], $r['amount'], $r['receiver']]);
+        }
+    } elseif ($export === 'invoices') {
+        csv_row($out, ['Invoice', 'Date', 'Patient', 'Patient ID', 'Phone', 'Subtotal', 'Discount %', 'Discount',
+            setting('tax_label', 'Tax') . ' %', setting('tax_label', 'Tax'), 'Total', 'Paid', 'Due', 'Status']);
+        foreach (q_all(
+            "SELECT i.*, p.full_name, p.patient_code, p.phone FROM invoices i
+             JOIN patients p ON p.id = i.patient_id
+             WHERE i.clinic_id = ? AND i.invoice_date BETWEEN ? AND ? ORDER BY i.invoice_date, i.id",
+            [$cid, $from, $to]
+        ) as $r) {
+            csv_row($out, [$r['invoice_no'], $r['invoice_date'], $r['full_name'], $r['patient_code'], $r['phone'],
+                $r['subtotal'], $r['discount_percent'], $r['discount_amount'], $r['tax_percent'], $r['tax_amount'],
+                $r['total'], $r['paid_amount'], (float)$r['total'] - (float)$r['paid_amount'], $r['status']]);
+        }
+    } elseif ($export === 'appointments') {
+        $roomCol = db_column_exists('appointments', 'room') ? 'a.room' : "'' AS room";
+        csv_row($out, ['Date', 'Start', 'End', 'Patient', 'Patient ID', 'Phone', 'Doctor', 'Room', 'Type', 'Reason', 'Source', 'Status']);
+        foreach (q_all(
+            "SELECT a.appointment_date, a.start_time, a.end_time, p.full_name, p.patient_code, p.phone,
+                    d.full_name AS doctor_name, $roomCol, a.type, a.reason, a.booking_source, a.status
+             FROM appointments a JOIN patients p ON p.id = a.patient_id JOIN doctors d ON d.id = a.doctor_id
+             WHERE a.clinic_id = ? AND a.appointment_date BETWEEN ? AND ?
+             ORDER BY a.appointment_date, a.start_time",
+            [$cid, $from, $to]
+        ) as $r) {
+            csv_row($out, [$r['appointment_date'], $r['start_time'], $r['end_time'], $r['full_name'],
+                $r['patient_code'], $r['phone'], $r['doctor_name'], $r['room'], $r['type'], $r['reason'],
+                $r['booking_source'], $r['status']]);
+        }
+    } elseif ($export === 'patients') {
+        csv_row($out, ['Patient ID', 'Name', 'Phone', 'Alt phone', 'Email', 'Gender', 'DOB', 'Address',
+            'Referral source', 'Registered on', 'Archived']);
+        foreach (q_all(
+            'SELECT patient_code, full_name, phone, alt_phone, email, gender, dob, address,
+                    referral_source, registered_on, is_archived
+             FROM patients WHERE clinic_id = ? AND registered_on BETWEEN ? AND ? ORDER BY registered_on, id',
+            [$cid, $from, $to]
+        ) as $r) {
+            csv_row($out, [$r['patient_code'], $r['full_name'], $r['phone'], $r['alt_phone'], $r['email'],
+                $r['gender'], $r['dob'], $r['address'], $r['referral_source'], $r['registered_on'],
+                $r['is_archived'] ? 'yes' : 'no']);
+        }
+    } elseif ($export === 'expenses') {
+        csv_row($out, ['Date', 'Category', 'Description', 'Amount (NPR)', 'Method', 'Reference', 'Salary?', 'Staff', 'Recorded by']);
+        foreach (q_all(
+            "SELECT e.expense_date, e.category, e.description, e.amount, e.method, e.reference,
+                    e.is_salary, s.full_name AS staff_name, u.name AS recorder
+             FROM expenses e LEFT JOIN staff s ON s.id = e.staff_id LEFT JOIN users u ON u.id = e.recorded_by
+             WHERE e.clinic_id = ? AND e.expense_date BETWEEN ? AND ? ORDER BY e.expense_date, e.id",
+            [$cid, $from, $to]
+        ) as $r) {
+            csv_row($out, [$r['expense_date'], $r['category'], $r['description'], $r['amount'],
+                payment_method_label($r['method']), $r['reference'], $r['is_salary'] ? 'yes' : 'no',
+                $r['staff_name'], $r['recorder']]);
+        }
+    } elseif ($export === 'inventory') {
+        csv_row($out, ['Item', 'SKU', 'Category', 'Quantity', 'Unit', 'Reorder level', 'Unit cost',
+            'Selling price', 'Stock value at cost', 'Batch', 'Expiry', 'Supplier', 'Location']);
+        foreach (q_all(
+            "SELECT i.*, s.name AS supplier_name FROM inventory_items i
+             LEFT JOIN suppliers s ON s.id = i.supplier_id
+             WHERE i.clinic_id = ? AND i.is_active = 1 ORDER BY i.category, i.name",
+            [$cid]
+        ) as $r) {
+            csv_row($out, [$r['name'], $r['sku'], $r['category'], $r['quantity'], $r['unit'], $r['reorder_level'],
+                $r['unit_cost'], $r['selling_price'], round((float)$r['quantity'] * (float)$r['unit_cost'], 2),
+                $r['batch_no'], $r['expiry_date'], $r['supplier_name'], $r['location']]);
+        }
+    } elseif ($export === 'attendance') {
+        csv_row($out, ['Date', 'Staff', 'Position', 'Status', 'Check in', 'Check out', 'Note']);
+        foreach (q_all(
+            "SELECT a.attendance_date, s.full_name, s.position, a.status, a.check_in, a.check_out, a.notes
+             FROM staff_attendance a JOIN staff s ON s.id = a.staff_id
+             WHERE a.clinic_id = ? AND a.attendance_date BETWEEN ? AND ?
+             ORDER BY a.attendance_date, s.full_name",
+            [$cid, $from, $to]
+        ) as $r) {
+            csv_row($out, [$r['attendance_date'], $r['full_name'], $r['position'], $r['status'],
+                $r['check_in'], $r['check_out'], $r['notes']]);
+        }
+    } else { // outstanding (all-time ageing; on-page list is capped at 100, export is not)
         $exportRows = q_all(
             "SELECT i.invoice_no, i.invoice_date, i.total, i.paid_amount, p.full_name, p.phone,
                     DATEDIFF(CURDATE(), i.invoice_date) AS age_days
-             FROM invoices i JOIN patients p ON p.id=i.patient_id
-             WHERE i.clinic_id=? AND i.status IN ('unpaid','partially_paid')
+             FROM invoices i JOIN patients p ON p.id = i.patient_id
+             WHERE i.clinic_id = ? AND i.status IN ('unpaid','partially_paid')
              ORDER BY i.invoice_date ASC",
             [$cid]
         );
-        fputcsv($out, ['Invoice', 'Date', 'Patient', 'Phone', 'Total', 'Paid', 'Due', 'Age (days)']);
+        csv_row($out, ['Invoice', 'Date', 'Patient', 'Phone', 'Total', 'Paid', 'Due', 'Age (days)']);
         foreach ($exportRows as $r) {
-            fputcsv($out, [$r['invoice_no'], $r['invoice_date'], $r['full_name'], $r['phone'], $r['total'], $r['paid_amount'],
+            csv_row($out, [$r['invoice_no'], $r['invoice_date'], $r['full_name'], $r['phone'], $r['total'], $r['paid_amount'],
                 (float)$r['total'] - (float)$r['paid_amount'], $r['age_days']]);
         }
     }
@@ -119,7 +221,21 @@ include dirname(__DIR__, 2) . '/includes/header.php';
   <a class="btn btn-ghost" href="?from=<?= date('Y-m-d') ?>&to=<?= date('Y-m-d') ?>">Today</a>
   <a class="btn btn-ghost" href="?from=<?= date('Y-m-01') ?>&to=<?= date('Y-m-t') ?>">This month</a>
   <a class="btn btn-ghost" href="?from=<?= date('Y-01-01') ?>&to=<?= date('Y-12-31') ?>">This year</a>
+  <a class="btn btn-ghost" href="?from=<?= date('Y-m-d', strtotime('-6 days')) ?>&to=<?= date('Y-m-d') ?>">Last 7 days</a>
+  <a class="btn btn-ghost" href="?from=<?= date('Y-m-d', strtotime('-29 days')) ?>&to=<?= date('Y-m-d') ?>">Last 30 days</a>
 </form>
+
+<div class="card no-print">
+  <h2>CSV exports <span class="muted small">(use the date range above; outstanding &amp; inventory are current snapshots)</span></h2>
+  <div class="row-actions">
+    <?php foreach (['payments' => 'Payments', 'invoices' => 'Invoices', 'appointments' => 'Appointments',
+        'patients' => 'New patients', 'expenses' => 'Expenses', 'attendance' => 'Attendance',
+        'inventory' => 'Inventory stock', 'daily' => 'Daily collection', 'services' => 'Service revenue',
+        'outstanding' => 'Outstanding'] as $key => $label): ?>
+      <a class="btn btn-sm btn-ghost" href="?from=<?= e($from) ?>&to=<?= e($to) ?>&export=<?= $key ?>"><?= $label ?> CSV</a>
+    <?php endforeach; ?>
+  </div>
+</div>
 
 <div class="stat-grid">
   <div class="stat-card blue"><div class="stat-label">Invoiced (billed)</div><div class="stat-value" style="font-size:20px"><?= e(money($invoiced)) ?></div></div>

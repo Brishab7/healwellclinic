@@ -62,7 +62,7 @@ if ($showFinance) {
     $pendingInvoices = (int)q_val("SELECT COUNT(*) FROM invoices WHERE clinic_id=? AND status IN ('unpaid','partially_paid')", [$cid]);
 }
 
-$schedule = q_all(
+$schedule = !can('appointments.view') ? [] : q_all(
     "SELECT a.*, p.full_name AS patient_name, p.patient_code, d.full_name AS doctor_name
      FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id
      WHERE a.clinic_id=? AND a.appointment_date=?" . ($user['role'] === 'doctor' ? ' AND a.doctor_id=' . (int)($doctorId ?? 0) : '') . "
@@ -116,12 +116,12 @@ if ($showFinance) {
     }
 }
 $maxRevenue = $revenueMonths ? max(1, max(array_column($revenueMonths, 'value'))) : 1;
-$popular = q_all(
+$popular = !can('billing.view') ? [] : q_all(
     "SELECT ii.description, COUNT(*) c FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id
      WHERE ii.clinic_id=? AND i.status<>'cancelled' GROUP BY ii.description ORDER BY c DESC LIMIT 5",
     [$cid]
 );
-$workload = q_all(
+$workload = !can('appointments.view') ? [] : q_all(
     "SELECT d.full_name, COUNT(a.id) c FROM doctors d LEFT JOIN appointments a
        ON a.doctor_id=d.id AND a.appointment_date=? AND a.status NOT IN ('cancelled','no_show','rescheduled')
      WHERE d.clinic_id=? AND d.is_active=1 GROUP BY d.id, d.full_name ORDER BY c DESC LIMIT 6",
@@ -133,7 +133,9 @@ $pageTitle = 'Dashboard';
 $pageSubtitle = 'Welcome back, ' . $user['name'] . ' · ' . date('l, d M Y');
 $activeNav = 'dashboard';
 $pageActions = (can('patients.manage') ? '<a class="btn btn-ghost" href="' . e(url('modules/patients/form.php')) . '">+ New patient</a>' : '')
-    . '<a class="btn btn-primary" href="' . e(url('modules/appointments/form.php')) . '">+ New appointment</a>';
+    . (can('appointments.manage') ? '<a class="btn btn-primary" href="' . e(url('modules/appointments/form.php')) . '">+ New appointment</a>' : '')
+    . (can('inventory.manage') ? '<a class="btn btn-primary" href="' . e(url('modules/inventory/')) . '">Inventory &amp; stock</a>' : '')
+    . (can('reports.financial') && !can('appointments.manage') ? '<a class="btn btn-primary" href="' . e(url('modules/reports/')) . '">Financial reports</a>' : '');
 include dirname(__DIR__, 2) . '/includes/header.php';
 ?>
 <form method="get" class="toolbar no-print">

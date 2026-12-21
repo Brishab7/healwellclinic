@@ -1,13 +1,24 @@
 # HEALWELL — Clinic Management System
 
 Complete clinic management software for **HealWell Physiotherapy & Sports Rehabilitation**
-(Malepatan, Pokhara-05): patients, appointments, doctors, treatment plans, therapy
-sessions, services/prices, billing with partial payments and packages, medical
-documents, expenses, staff/salary, reports, notifications, activity log and backups.
+(Malepatan, Pokhara-05): patients (timeline, consent, discharge), appointments
+(daily/weekly/monthly calendar, room-conflict checks), doctors, physio assessments
+(pain/ROM/strength/posture/goals, session pain before/after, recovery summary),
+treatment plans, therapy sessions, services/prices, billing with partial payments,
+packages and Cash/eSewa/Khalti/FonePay/bank methods, inventory (medicines/equipment,
+stock ledger, expiry/low-stock alerts, suppliers), attendance & leave, medical
+documents, expenses, staff/salary, reports with CSV exports, notifications,
+activity log and backups. Roles: admin, doctor, receptionist, accountant, lab,
+pharmacist, staff — enforced server-side. Audit + roadmap: see `AUDIT.md`.
 
 **Technology:** HTML5, CSS3, vanilla JavaScript, PHP (PDO), MySQL. No frameworks,
 no CDN — runs offline on XAMPP and on normal shared hosting.
-Architecture, permissions and roadmap: see `ARCHITECTURE.md`.
+Architecture, permissions and roadmap: see `ARCHITECTURE.md` and `AUDIT.md`.
+
+> **Upgrading an existing install (2026-12-21):** back up first (Backup page +
+> `uploads/` folder), then import `database/migration-2026-12-21.sql` once in
+> phpMyAdmin. It only adds tables/columns and widens enums — existing data is
+> untouched. Fresh installs via `setup.php` already include everything.
 Test status: see `TEST-CHECKLIST.md`.
 
 > **Important:** Free hosting (InfinityFree) is for **demo/testing with fictional data only**.
@@ -30,7 +41,7 @@ First things after login:
 - **Services & Prices** — set real prices for the 4 treatments and create packages
   (e.g. “10-Session Package”, sessions included = 10). Prices start unset on purpose;
   only Initial Consultation is NPR 600.
-- **Users & Roles** — create doctor/receptionist logins.
+- **Users & Roles** — create doctor/receptionist/accountant/lab/pharmacist/staff logins.
 - **Doctors** — add the physiotherapist (e.g. Binay Baral), set working days
   (Sun–Fri), and link the doctor login so they see only their own patients.
 - **Settings** — confirm clinic details, hours (Sun–Fri 8 AM–8 PM, Saturday closed),
@@ -56,7 +67,8 @@ First things after login:
 1. Create a MySQL database and user.
 2. Import `database/schema.sql`, then `database/seed.sql` (phpMyAdmin → Import).
 3. Copy `config/config.sample.php` to `config/config.php` and fill in DB details.
-4. Open `setup.php` once to create the first admin (it detects the existing config),
+4. Open `setup.php` once to create the first admin (it detects the existing config;
+   leave the DB password blank to reuse the one in `config.php`, or re-enter it),
    then delete `setup.php`.
 
 ## Folder structure
@@ -68,9 +80,9 @@ healwell-clinic-software/
 ├── config/        config.sample.php · database.php · config.php (created by setup, private)
 ├── includes/      bootstrap · auth · permissions · functions · notifications · header · footer
 ├── auth/          login.php · logout.php
-├── modules/       dashboard patients appointments doctors treatments sessions services
-│                  billing payments documents expenses staff reports notifications
-│                  activity backups users settings
+├── modules/       dashboard patients appointments doctors physio treatments sessions
+│                  services billing payments inventory attendance documents expenses
+│                  staff reports notifications activity backups users settings
 ├── uploads/       patients/ documents/   (web-denied; files served via authenticated PHP)
 └── database/      schema.sql · seed.sql  (web-denied)
 ```
@@ -113,6 +125,12 @@ healwell-clinic-software/
 ## Requirements
 
 - PHP 7.4+ (8.x recommended) with PDO MySQL, fileinfo, mbstring.
+
+## Troubleshooting
+
+- **Blank page / 500 error:** errors are hidden from visitors on purpose. Check the
+  Apache/PHP error log — on XAMPP that is `C:\xampp\apache\logs\error.log`
+  (or the **Logs** button beside Apache in the XAMPP control panel).
 - MySQL 5.7+ / MariaDB 10.3+ (InnoDB, utf8mb4).
 - Apache with `.htaccess` allowed (XAMPP/shared hosting default), or equivalent
   deny rules for `config/`, `database/`, `includes/`, `uploads/` on other servers.

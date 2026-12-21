@@ -168,6 +168,10 @@ function status_badge(string $status): string
         'unpaid' => 'danger', 'partially_paid' => 'warning', 'paid' => 'success',
         'refunded' => 'muted', 'active' => 'success', 'inactive' => 'muted',
         'paused' => 'warning', 'scheduled' => 'info', 'missed' => 'danger',
+        'present' => 'success', 'absent' => 'danger', 'late' => 'warning',
+        'half_day' => 'warning', 'leave' => 'info', 'holiday' => 'muted',
+        'pending' => 'warning', 'approved' => 'success', 'rejected' => 'danger',
+        'discharged' => 'info', 'expired' => 'danger', 'low_stock' => 'warning',
     ];
     $class = $map[$status] ?? 'muted';
     return '<span class="badge badge-' . $class . '">' . e(ucwords(str_replace('_', ' ', $status))) . '</span>';
@@ -352,4 +356,93 @@ function valid_date(string $date): bool
 function valid_time(string $time): bool
 {
     return (bool)preg_match('/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $time);
+}
+
+/** Payment methods accepted at the counter (Nepal wallets first-class; legacy wallet/qr kept for old rows). */
+function payment_methods(): array
+{
+    return [
+        'cash' => 'Cash',
+        'esewa' => 'eSewa',
+        'khalti' => 'Khalti',
+        'fonepay' => 'FonePay',
+        'bank' => 'Bank transfer',
+        'wallet' => 'Digital wallet (legacy)',
+        'qr' => 'QR payment (legacy)',
+        'other' => 'Other',
+    ];
+}
+
+function payment_method_label(?string $method): string
+{
+    $methods = payment_methods();
+    return $methods[$method] ?? ucwords(str_replace('_', ' ', (string)$method));
+}
+
+/** Digits-only phone for duplicate matching: +977-98…, 97798… and 98… compare equal. */
+function normalize_phone(string $phone): string
+{
+    $digits = preg_replace('/\D+/', '', $phone) ?? '';
+    if (strlen($digits) > 10 && substr($digits, 0, 3) === '977') {
+        $digits = substr($digits, 3);
+    }
+    return $digits;
+}
+
+/**
+ * Schema probes so new code degrades with a clear "run the migration" message
+ * instead of a fatal error when deployed before database/migration-*.sql is applied.
+ */
+function db_table_exists(string $table): bool
+{
+    static $cache = [];
+    if (!array_key_exists($table, $cache)) {
+        try {
+            $cache[$table] = (int)q_val(
+                'SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+                [$table]
+            ) > 0;
+        } catch (Throwable $ex) {
+            $cache[$table] = false;
+        }
+    }
+    return $cache[$table];
+}
+
+function db_column_exists(string $table, string $column): bool
+{
+    static $cache = [];
+    $key = $table . '.' . $column;
+    if (!array_key_exists($key, $cache)) {
+        try {
+            $cache[$key] = (int)q_val(
+                'SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+                [$table, $column]
+            ) > 0;
+        } catch (Throwable $ex) {
+            $cache[$key] = false;
+        }
+    }
+    return $cache[$key];
+}
+
+/** Neutralise spreadsheet formula injection (=, +, -, @, tab/CR prefixes) in CSV cells. */
+function csv_cell($value)
+{
+    if (is_string($value) && $value !== '' && preg_match('/^[=+\-@\t\r]/', $value)) {
+        return "'" . $value;
+    }
+    return $value;
+}
+
+function csv_row($out, array $row): void
+{
+    fputcsv($out, array_map('csv_cell', $row));
+}
+
+/** Rooms configured in Settings (comma separated), e.g. "Room 1, Room 2, Gym Area". */
+function clinic_rooms(): array
+{
+    $rooms = array_filter(array_map('trim', explode(',', setting('clinic_rooms', ''))), 'strlen');
+    return array_values($rooms);
 }

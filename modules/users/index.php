@@ -6,6 +6,10 @@ $me = current_user();
 $errors = [];
 $editId = (int)($_GET['edit'] ?? 0);
 $edit = $editId ? q_one('SELECT id, name, email, role, phone, is_active FROM users WHERE id=? AND clinic_id=?', [$editId, $cid]) : null;
+if ($editId && !$edit && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    flash('error', 'User not found.');
+    redirect('modules/users/');
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -36,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $password = (string)($_POST['password'] ?? '');
     if ($name === '') { $errors[] = 'Name is required.'; }
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) { $errors[] = 'Enter a valid email.'; }
-    if (!in_array($role, ['admin', 'doctor', 'receptionist'], true)) { $errors[] = 'Invalid role.'; }
+    if (!in_array($role, user_roles(), true)) { $errors[] = 'Invalid role.'; }
     if (!$id && strlen($password) < 8) { $errors[] = 'Password for a new user must be at least 8 characters.'; }
     if ($id && $password !== '' && strlen($password) < 8) { $errors[] = 'New password must be at least 8 characters (or leave blank to keep current).'; }
     $dupe = q_one('SELECT id FROM users WHERE clinic_id=? AND email=? AND id<>?', [$cid, $email, $id]);
@@ -67,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 [$cid, $name, $email, password_hash($password, PASSWORD_DEFAULT), $role, input('phone') ?: null]);
             $id = (int)db()->lastInsertId();
             log_activity('create', 'users', $id, 'User created: ' . $email . ' (' . $role . ')');
-            flash('success', 'User created: ' . $name . ' (' . ucfirst($role) . '). Share the password securely and ask them to change it.');
+            flash('success', 'User created: ' . $name . ' (' . role_label($role) . '). Share the password securely and ask them to change it.');
         }
         redirect('modules/users/');
       } catch (Throwable $ex) {
@@ -82,8 +86,12 @@ $users = q_all('SELECT id, name, email, role, phone, is_active, last_login_at, c
 $v = function (string $key, string $default = '') use ($edit) { return e(is_scalar($edit[$key] ?? null) ? $edit[$key] : $default); };
 $roleHelp = [
     'admin' => 'Full access: settings, reports, expenses, users, backup.',
-    'doctor' => 'Own appointments/patients, treatment plans, sessions, documents. No financial reports.',
-    'receptionist' => 'Patients, appointments, invoices, payments. No clinical notes, settings or financial reports.',
+    'doctor' => 'Own appointments/patients, physio assessments, treatment plans, sessions, documents. No financial reports.',
+    'receptionist' => 'Patients, appointments, invoices, payments, attendance marking. No clinical notes, settings or financial reports.',
+    'accountant' => 'Billing, payments, expenses, staff salary view, financial reports + CSV. No clinical notes, no invoice cancel/refund.',
+    'lab' => 'Patient basic details, lab documents upload, inventory stock. No clinical notes or billing.',
+    'pharmacist' => 'Patient basic details, documents view, inventory/medicines stock. No clinical notes or billing.',
+    'staff' => 'Dashboard, appointments view, attendance/leave view, inventory view. No clinical or financial data.',
 ];
 
 $pageTitle = 'Users & Roles';
@@ -104,7 +112,7 @@ include dirname(__DIR__, 2) . '/includes/header.php';
       <div class="field"><label>Role *</label>
         <select name="role">
           <?php foreach ($roleHelp as $role => $help): ?>
-            <option value="<?= $role ?>" <?= ($edit['role'] ?? 'receptionist') === $role ? 'selected' : '' ?>><?= ucfirst($role) ?> — <?= e($help) ?></option>
+            <option value="<?= $role ?>" <?= ($edit['role'] ?? 'receptionist') === $role ? 'selected' : '' ?>><?= e(role_label($role)) ?> — <?= e($help) ?></option>
           <?php endforeach; ?>
         </select>
         <div class="hint">For a doctor login, afterwards link it in Doctors → Edit → Linked login user.</div></div>
@@ -120,21 +128,34 @@ include dirname(__DIR__, 2) . '/includes/header.php';
   <div class="card">
     <h2>Permission summary</h2>
     <div class="table-wrap"><table class="data">
-      <thead><tr><th>Area</th><th>Admin</th><th>Doctor</th><th>Receptionist</th></tr></thead>
+      <thead><tr><th>Area</th><?php foreach (user_roles() as $r): ?><th><?= e(role_label($r)) ?></th><?php endforeach; ?></tr></thead>
       <tbody>
       <?php
+      // Rendered from the same matrix the server enforces (includes/permissions.php).
       $matrixRows = [
-          ['Patients (basic)', 1, 1, 1], ['Clinical notes / medical history', 1, 1, 0],
-          ['Appointments', 1, 1, 1], ['Treatment plans & sessions', 1, 1, 0],
-          ['Invoices & payments', 1, 0, 1], ['Medical documents', 1, 1, 0],
-          ['Expenses & staff salary', 1, 0, 0], ['Financial reports', 1, 0, 0],
-          ['Settings, users, backup', 1, 0, 0],
+          ['Patients (basic)', 'patients.view'],
+          ['Register / edit patients', 'patients.manage'],
+          ['Clinical notes / medical history', 'patients.clinical'],
+          ['Appointments (book/edit)', 'appointments.manage'],
+          ['Physio assessment', 'physio.manage'],
+          ['Treatment plans & sessions', 'treatments.manage'],
+          ['Invoices & payments', 'billing.manage'],
+          ['Cancel / refund invoice', 'billing.cancel'],
+          ['Medical documents (upload)', 'documents.manage'],
+          ['Inventory stock (change)', 'inventory.manage'],
+          ['Attendance (mark)', 'attendance.manage'],
+          ['Leave approval', 'attendance.approve'],
+          ['Expenses', 'expenses.manage'],
+          ['Staff & salary view', 'staff.view'],
+          ['Financial reports + CSV', 'reports.financial'],
+          ['Settings, users, backup', 'settings.manage'],
       ];
-      foreach ($matrixRows as $row): ?>
-        <tr><td><?= e($row[0]) ?></td>
-          <?php for ($i = 1; $i <= 3; $i++): ?>
-            <td><?= $row[$i] ? '<span class="badge badge-success">Yes</span>' : '<span class="badge badge-muted">No</span>' ?></td>
-          <?php endfor; ?></tr>
+      $matrix = permission_matrix();
+      foreach ($matrixRows as [$label, $perm]): ?>
+        <tr><td><?= e($label) ?></td>
+          <?php foreach (user_roles() as $r): ?>
+            <td><?= in_array($r, $matrix[$perm] ?? [], true) ? '<span class="badge badge-success">Yes</span>' : '<span class="badge badge-muted">No</span>' ?></td>
+          <?php endforeach; ?></tr>
       <?php endforeach; ?>
       </tbody></table></div>
     <p class="muted small">Doctors additionally see only patients/appointments assigned to them. All checks run on the server for every action.</p>
@@ -148,7 +169,7 @@ include dirname(__DIR__, 2) . '/includes/header.php';
     <?php foreach ($users as $u): ?>
       <tr><td><strong><?= e($u['name']) ?></strong><?= (int)$u['id'] === (int)$me['id'] ? ' <span class="badge badge-info">You</span>' : '' ?><br>
           <span class="muted small"><?= e($u['email']) ?></span></td>
-        <td><?= e(ucfirst($u['role'])) ?></td>
+        <td><?= e(role_label($u['role'])) ?></td>
         <td><?= e($u['phone'] ?: '—') ?></td>
         <td class="nowrap"><?= $u['last_login_at'] ? e(date('d M Y h:i A', strtotime($u['last_login_at']))) : 'Never' ?></td>
         <td><?= status_badge($u['is_active'] ? 'active' : 'inactive') ?></td>

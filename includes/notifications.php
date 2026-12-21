@@ -79,6 +79,60 @@ function notifications_list(int $limit = 30): array
         }
     }
 
+    if (can('inventory.view') && db_table_exists('inventory_items')) {
+        try {
+            $low = (int)q_val('SELECT COUNT(*) FROM inventory_items WHERE clinic_id = ? AND is_active = 1 AND quantity <= reorder_level', [$cid]);
+            if ($low > 0) {
+                $items[] = ['type' => 'warning', 'title' => 'Low stock: ' . $low . ' item(s)',
+                    'body' => 'At/below reorder level — check Inventory', 'link' => 'modules/inventory/?filter=low', 'sort' => '8low'];
+            }
+            $expired = (int)q_val('SELECT COUNT(*) FROM inventory_items WHERE clinic_id = ? AND is_active = 1 AND expiry_date < CURDATE() AND quantity > 0', [$cid]);
+            if ($expired > 0) {
+                $items[] = ['type' => 'danger', 'title' => 'Expired stock: ' . $expired . ' item(s)',
+                    'body' => 'Remove expired items from stock', 'link' => 'modules/inventory/?filter=expired', 'sort' => '8expired'];
+            }
+            $expiring = (int)q_val('SELECT COUNT(*) FROM inventory_items WHERE clinic_id = ? AND is_active = 1 AND expiry_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)', [$cid]);
+            if ($expiring > 0) {
+                $items[] = ['type' => 'warning', 'title' => 'Expiring within 30 days: ' . $expiring . ' item(s)',
+                    'body' => 'Plan use/reorder before expiry', 'link' => 'modules/inventory/?filter=expiring', 'sort' => '8expiring'];
+            }
+        } catch (Throwable $ex) {
+            // Pre-migration install: inventory alerts simply do not appear.
+        }
+    }
+
+    if (can('attendance.approve') && db_table_exists('leave_requests')) {
+        try {
+            $pendingLeave = (int)q_val("SELECT COUNT(*) FROM leave_requests WHERE clinic_id = ? AND status = 'pending'", [$cid]);
+            if ($pendingLeave > 0) {
+                $items[] = ['type' => 'warning', 'title' => 'Leave approval pending: ' . $pendingLeave,
+                    'body' => 'Review in Attendance & Leave', 'link' => 'modules/attendance/', 'sort' => '8leave'];
+            }
+        } catch (Throwable $ex) {
+        }
+    }
+
+    if (can('physio.view') && db_table_exists('physio_assessments')) {
+        try {
+            $reviewParams = [$cid];
+            $reviewFilter = '';
+            if ($user && $user['role'] === 'doctor') {
+                $reviewFilter = ' AND doctor_id = ?';
+                $reviewParams[] = my_doctor_id() ?? 0;
+            }
+            $reviewDue = (int)q_val(
+                "SELECT COUNT(*) FROM physio_assessments WHERE clinic_id = ? AND status = 'active'
+                   AND review_date IS NOT NULL AND review_date <= CURDATE()$reviewFilter",
+                $reviewParams
+            );
+            if ($reviewDue > 0) {
+                $items[] = ['type' => 'info', 'title' => 'Physio review due: ' . $reviewDue . ' patient(s)',
+                    'body' => 'Re-assess pain/ROM and update goals', 'link' => 'modules/physio/', 'sort' => '8physio'];
+            }
+        } catch (Throwable $ex) {
+        }
+    }
+
     usort($items, function ($a, $b) {
         return strcmp($a['sort'], $b['sort']);
     });

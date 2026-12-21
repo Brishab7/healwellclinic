@@ -7,6 +7,10 @@ $categories = ['Rent', 'Electricity', 'Water', 'Internet', 'Medical Equipment', 
 $errors = [];
 $editId = (int)($_GET['edit'] ?? 0);
 $edit = $editId ? q_one('SELECT * FROM expenses WHERE id=? AND clinic_id=?', [$editId, $cid]) : null;
+if ($editId && !$edit && $_SERVER['REQUEST_METHOD'] === 'GET') {
+    flash('error', 'Expense not found.');
+    redirect('modules/expenses/');
+}
 // Include the edited expense's staff member even if since made inactive.
 $staffList = q_all(
     "SELECT id, full_name, position, salary, status FROM staff
@@ -39,11 +43,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!in_array($category, $categories, true)) { $errors[] = 'Select a valid category.'; }
     if ($description === '') { $errors[] = 'Description is required.'; }
     if ($amount <= 0) { $errors[] = 'Amount must be more than 0.'; }
+    if ($amount > 9999999999.99) { $errors[] = 'Amount is too large.'; }
     if (!valid_date($date)) { $errors[] = 'Enter a valid expense date.'; }
-    if (!in_array($method, ['cash', 'bank', 'wallet', 'qr', 'other'], true)) { $errors[] = 'Invalid payment method.'; }
+    if (!isset(payment_methods()[$method])) { $errors[] = 'Invalid payment method.'; }
     foreach ([['Description', $description, 255], ['Reference', input('reference'), 120]] as [$label, $val, $max]) {
         if (($lenErr = too_long($label, $val, $max))) { $errors[] = $lenErr; }
     }
+    if ($category === 'Staff Salary' && !$staffId) {
+        $errors[] = 'Select the staff member this salary is for, so it counts toward their "Paid this month".';
+    }
+    if ($category !== 'Staff Salary') { $staffId = null; }
     if ($staffId && !q_one('SELECT id FROM staff WHERE id=? AND clinic_id=?', [$staffId, $cid])) {
         $errors[] = 'Selected staff member was not found. Refresh and try again.';
     }
@@ -132,8 +141,8 @@ include dirname(__DIR__, 2) . '/includes/header.php';
         <div class="field"><label>Date *</label><input type="date" name="expense_date" required value="<?= $v('expense_date', date('Y-m-d')) ?>"></div>
         <div class="field"><label>Method</label>
           <select name="method">
-            <?php foreach (['cash', 'bank', 'wallet', 'qr', 'other'] as $m): ?>
-              <option value="<?= $m ?>" <?= ($edit['method'] ?? '') === $m ? 'selected' : '' ?>><?= ucfirst($m) ?></option>
+            <?php foreach (payment_methods() as $m => $mLabel): ?>
+              <option value="<?= $m ?>" <?= ($edit['method'] ?? '') === $m ? 'selected' : '' ?>><?= e($mLabel) ?></option>
             <?php endforeach; ?></select></div>
         <div class="field"><label>Staff member (for salary)</label>
           <select name="staff_id"><option value="0">— Not salary / none —</option>
@@ -180,7 +189,7 @@ include dirname(__DIR__, 2) . '/includes/header.php';
         <td><?= e($r['category']) ?><?= $r['is_salary'] ? ' <span class="badge badge-info">Salary</span>' : '' ?></td>
         <td><?= e($r['description']) ?><?= $r['staff_name'] ? '<br><span class="muted small">' . e($r['staff_name']) . '</span>' : '' ?>
           <?= $r['reference'] ? '<br><span class="muted small">Ref: ' . e($r['reference']) . '</span>' : '' ?></td>
-        <td><?= e(ucfirst($r['method'])) ?></td>
+        <td><?= e(payment_method_label($r['method'])) ?></td>
         <td><?= e(money($r['amount'])) ?></td>
         <td><?= e($r['recorder'] ?: '—') ?></td>
         <td><div class="row-actions">

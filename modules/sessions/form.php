@@ -52,6 +52,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!in_array($status, ['scheduled', 'completed', 'missed', 'cancelled'], true)) { $errors[] = 'Invalid status.'; }
     $duration = (int)($_POST['duration_min'] ?? 0);
     if ($duration < 0 || $duration > 600) { $errors[] = 'Duration must be 0–600 minutes.'; }
+    $hasPain = db_column_exists('therapy_sessions', 'pain_before');
+    $painBeforeRaw = input('pain_before');
+    $painAfterRaw = input('pain_after');
+    $painBefore = $painBeforeRaw === '' ? null : (int)$painBeforeRaw;
+    $painAfter = $painAfterRaw === '' ? null : (int)$painAfterRaw;
+    foreach ([['Pain before', $painBefore, $painBeforeRaw], ['Pain after', $painAfter, $painAfterRaw]] as [$label, $pain, $raw]) {
+        if ($pain !== null && ($pain < 0 || $pain > 10 || (string)$pain !== $raw)) {
+            $errors[] = $label . ' must be a whole number from 0 to 10.';
+        }
+    }
 
     if (!$errors) {
         $oldPlanId = $session ? (int)$session['treatment_plan_id'] : 0;
@@ -61,6 +71,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             input('patient_response') ?: null, input('condition_after') ?: null,
             input('home_exercise') ?: null, $next ?: null, $status];
         try {
+            // Pain scores saved via follow-up update below, keeping historic
+            // INSERT/UPDATE shapes untouched for pre-migration installs.
             if ($id) {
                 // Moving a session to another plan: renumber it there so session_no stays unique.
                 $sessionNo = (int)$session['session_no'];
@@ -85,6 +97,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $id = (int)db()->lastInsertId();
                 log_activity('create', 'sessions', $id, 'Session #' . $sessionNo . ' recorded for plan #' . $planId . ' (' . $status . ')');
                 flash('success', 'Session #' . $sessionNo . ' recorded.');
+            }
+            if ($hasPain && $id) {
+                q('UPDATE therapy_sessions SET pain_before = ?, pain_after = ? WHERE id = ? AND clinic_id = ?',
+                    [$painBefore, $painAfter, $id, $cid]);
             }
             // Keep plan status in sync on create, edit and move (both plans when moved).
             if (recount_treatment_plan($planId) === 'completed') {
@@ -129,6 +145,14 @@ include dirname(__DIR__, 2) . '/includes/header.php';
             <option value="<?= $s ?>" <?= ($values['status'] ?? '') === $s ? 'selected' : '' ?>><?= ucfirst($s) ?></option>
           <?php endforeach; ?></select></div>
       <div class="field"><label>Next appointment date</label><input type="date" name="next_appointment_date" value="<?= $v('next_appointment_date') ?>"></div>
+      <?php if (db_column_exists('therapy_sessions', 'pain_before')): ?>
+      <div class="field"><label>Pain before session (0–10)</label>
+        <select name="pain_before"><option value="">—</option>
+          <?php for ($i = 0; $i <= 10; $i++): ?><option value="<?= $i ?>" <?= (string)($values['pain_before'] ?? '') === (string)$i ? 'selected' : '' ?>><?= $i ?></option><?php endfor; ?></select></div>
+      <div class="field"><label>Pain after session (0–10)</label>
+        <select name="pain_after"><option value="">—</option>
+          <?php for ($i = 0; $i <= 10; $i++): ?><option value="<?= $i ?>" <?= (string)($values['pain_after'] ?? '') === (string)$i ? 'selected' : '' ?>><?= $i ?></option><?php endfor; ?></select></div>
+      <?php endif; ?>
     </div>
     <div class="field"><label>Therapy performed</label><textarea name="therapy_performed" rows="2" placeholder="e.g. IFT 15 min, lumbar mobilization, core strengthening"><?= $v('therapy_performed') ?></textarea></div>
     <div class="form-grid">

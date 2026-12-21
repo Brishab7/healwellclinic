@@ -7,7 +7,7 @@ $to = valid_date(input('to')) ? input('to') : date('Y-m-d');
 $method = input('method');
 $where = ['pay.clinic_id = ?', 'pay.paid_on BETWEEN ? AND ?'];
 $params = [$cid, $from, $to];
-if (in_array($method, ['cash', 'bank', 'wallet', 'qr', 'other'], true)) {
+if (isset(payment_methods()[$method])) {
     $where[] = 'pay.method = ?'; $params[] = $method;
 }
 $whereSql = implode(' AND ', $where);
@@ -35,7 +35,7 @@ include dirname(__DIR__, 2) . '/includes/header.php';
 ?>
 <div class="stat-grid">
   <?php foreach ($byMethod as $m): ?>
-  <div class="stat-card"><div class="stat-label"><?= e(ucfirst($m['method'])) ?> · <?= (int)$m['c'] ?> payment(s)</div>
+  <div class="stat-card"><div class="stat-label"><?= e(payment_method_label($m['method'])) ?> · <?= (int)$m['c'] ?> payment(s)</div>
     <div class="stat-value" style="font-size:20px"><?= e(money($m['total'])) ?></div></div>
   <?php endforeach; ?>
   <?php if (!$byMethod): ?><div class="stat-card"><div class="stat-label">Collected</div><div class="stat-value" style="font-size:20px"><?= e(money(0)) ?></div></div><?php endif; ?>
@@ -46,8 +46,8 @@ include dirname(__DIR__, 2) . '/includes/header.php';
     <div class="field"><label>To</label><input type="date" name="to" value="<?= e($to) ?>"></div>
     <div class="field"><label>Method</label>
       <select name="method"><option value="">All methods</option>
-        <?php foreach (['cash', 'bank', 'wallet', 'qr', 'other'] as $m): ?>
-          <option value="<?= $m ?>" <?= $method === $m ? 'selected' : '' ?>><?= ucfirst($m) ?></option>
+        <?php foreach (payment_methods() as $m => $label): ?>
+          <option value="<?= $m ?>" <?= $method === $m ? 'selected' : '' ?>><?= e($label) ?></option>
         <?php endforeach; ?></select></div>
     <button class="btn btn-primary" type="submit">Filter</button>
   </form>
@@ -60,7 +60,7 @@ include dirname(__DIR__, 2) . '/includes/header.php';
       <tr><td><?= e($r['receipt_no']) ?></td><td class="nowrap"><?= e(fmt_date($r['paid_on'])) ?></td>
         <td><?= e($r['patient_name']) ?></td>
         <td><a href="<?= e(url('modules/billing/view.php?id=' . $r['invoice_id'])) ?>"><?= e($r['invoice_no']) ?></a></td>
-        <td><?= e(ucfirst($r['method'])) ?><?= $r['reference'] ? '<br><span class="muted small">' . e($r['reference']) . '</span>' : '' ?></td>
+        <td><?= e(payment_method_label($r['method'])) ?><?= $r['reference'] ? '<br><span class="muted small">' . e($r['reference']) . '</span>' : '' ?></td>
         <td><?= e(money($r['amount'])) ?></td><td><?= e($r['receiver'] ?: '—') ?></td>
         <td><a class="btn btn-sm btn-ghost" target="_blank" href="<?= e(url('modules/payments/receipt.php?id=' . $r['id'])) ?>">Receipt</a></td></tr>
     <?php endforeach; ?>

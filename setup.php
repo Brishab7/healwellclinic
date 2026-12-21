@@ -97,6 +97,31 @@ if (!$alreadyInstalled && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $runSqlFile(__DIR__ . '/database/schema.sql');
 
+            // 2026-12-21 upgrade tables/columns. Fresh schema.sql already contains
+            // them, and a retried/partial install may too, so duplicate-column/key
+            // errors (1060/1061) are ignored; any other error still aborts setup.
+            $migrationFile = __DIR__ . '/database/migration-2026-12-21.sql';
+            if (is_file($migrationFile)) {
+                $migrationSql = file_get_contents($migrationFile);
+                $migrationLines = array_filter(explode("\n", $migrationSql), function ($line) {
+                    return strpos(trim($line), '--') !== 0;
+                });
+                foreach (explode(";\n", implode("\n", $migrationLines)) as $statement) {
+                    $statement = trim($statement);
+                    if ($statement === '') {
+                        continue;
+                    }
+                    try {
+                        $pdo->exec($statement);
+                    } catch (PDOException $ex) {
+                        $code = (int)($ex->errorInfo[1] ?? 0);
+                        if (!in_array($code, [1060, 1061], true)) {
+                            throw $ex;
+                        }
+                    }
+                }
+            }
+
             $serviceCount = (int)$pdo->query('SELECT COUNT(*) FROM services WHERE clinic_id = 1')->fetchColumn();
             if ($serviceCount === 0) {
                 $runSqlFile(__DIR__ . '/database/seed.sql');

@@ -27,23 +27,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $due = (float)$invoice['total'] - (float)$invoice['paid_amount'];
         if (in_array($invoice['status'], ['cancelled', 'refunded'], true)) { $errors[] = 'Cannot take payment on a ' . $invoice['status'] . ' invoice.'; }
         if ($amount <= 0) { $errors[] = 'Payment amount must be more than 0.'; }
+        if ($amount > 9999999999.99) { $errors[] = 'Payment amount is too large.'; }
         if ($amount > $due + 0.005) { $errors[] = 'Amount is more than the due balance (' . money($due) . ').'; }
-        if (!in_array($method, ['cash', 'bank', 'wallet', 'qr', 'other'], true)) { $errors[] = 'Invalid payment method.'; }
+        if (!isset(payment_methods()[$method])) { $errors[] = 'Invalid payment method.'; }
         if (($lenErr = too_long('Payment reference', input('reference'), 120))) { $errors[] = $lenErr; }
         if (!$errors) {
           try {
-            q('INSERT INTO payments (clinic_id, invoice_id, patient_id, receipt_no, amount, method, reference, paid_on, notes, submit_token, received_by)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [$cid, $id, $invoice['patient_id'], 'TMP-' . bin2hex(random_bytes(6)), $amount, $method,
-                 input('reference') ?: null, $paidOn, input('notes') ?: null, $token !== '' ? $token : null, current_user()['id']]);
-            $paymentId = (int)db()->lastInsertId();
-            $receiptNo = setting('receipt_prefix', 'HW-RCT-') . str_pad((string)$paymentId, 6, '0', STR_PAD_LEFT);
-            q('UPDATE payments SET receipt_no=? WHERE id=? AND clinic_id=?', [$receiptNo, $paymentId, $cid]);
-            recompute_invoice($id);
-            log_activity('payment', 'billing', $id, 'Payment ' . money($amount) . ' (' . $method . ') on ' . $invoice['invoice_no'] . ', receipt ' . $receiptNo);
-            flash('success', 'Payment recorded: ' . money($amount) . ' · Receipt ' . $receiptNo);
-            redirect('modules/billing/view.php?id=' . $id);
+            // Lock the invoice row and re-check due/token inside the transaction, so two
+            // simultaneous payments cannot both pass the due check and overpay.
+            db()->beginTransaction();
+            $locked = q_one('SELECT * FROM invoices WHERE id=? AND clinic_id=? FOR UPDATE', [$id, $cid]);
+            if (!$locked || in_array($locked['status'], ['cancelled', 'refunded'], true)) {
+                db()->rollBack();
+                $errors[] = 'This invoice can no longer take payments.';
+            } elseif ($token !== '' && q_one('SELECT id FROM payments WHERE clinic_id=? AND submit_token=?', [$cid, $token])) {
+                db()->rollBack();
+                flash('info', 'This payment was already recorded — duplicate submission ignored.');
+                redirect('modules/billing/view.php?id=' . $id);
+            } elseif ($amount > (float)$locked['total'] - (float)$locked['paid_amount'] + 0.005) {
+                db()->rollBack();
+                $errors[] = 'Amount is more than the due balance (' . money((float)$locked['total'] - (float)$locked['paid_amount']) . ').';
+            } else {
+                q('INSERT INTO payments (clinic_id, invoice_id, patient_id, receipt_no, amount, method, reference, paid_on, notes, submit_token, received_by)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [$cid, $id, $locked['patient_id'], 'TMP-' . bin2hex(random_bytes(6)), $amount, $method,
+                     input('reference') ?: null, $paidOn, input('notes') ?: null, $token !== '' ? $token : null, current_user()['id']]);
+                $paymentId = (int)db()->lastInsertId();
+                $receiptNo = setting('receipt_prefix', 'HW-RCT-') . str_pad((string)$paymentId, 6, '0', STR_PAD_LEFT);
+                q('UPDATE payments SET receipt_no=? WHERE id=? AND clinic_id=?', [$receiptNo, $paymentId, $cid]);
+                recompute_invoice($id);
+                db()->commit();
+                log_activity('payment', 'billing', $id, 'Payment ' . money($amount) . ' (' . $method . ') on ' . $invoice['invoice_no'] . ', receipt ' . $receiptNo);
+                flash('success', 'Payment recorded: ' . money($amount) . ' · Receipt ' . $receiptNo);
+                redirect('modules/billing/view.php?id=' . $id);
+            }
           } catch (Throwable $ex) {
+            if (db()->inTransaction()) { db()->rollBack(); }
+            if ($ex instanceof PDOException && (string)$ex->getCode() === '23000' && $token !== '') {
+                flash('info', 'This payment was already recorded — duplicate submission ignored.');
+                redirect('modules/billing/view.php?id=' . $id);
+            }
             $errors[] = 'Could not record payment: ' . $ex->getMessage();
           }
         }
@@ -101,7 +124,7 @@ include dirname(__DIR__, 2) . '/includes/header.php';
     <div class="invoice-totals mt"><table>
       <tr><td>Subtotal</td><td class="right"><?= e(money($invoice['subtotal'])) ?></td></tr>
       <tr><td>Discount (<?= e($invoice['discount_percent']) ?>%)</td><td class="right">− <?= e(money($invoice['discount_amount'])) ?></td></tr>
-      <tr><td>Tax (<?= e($invoice['tax_percent']) ?>%)</td><td class="right">+ <?= e(money($invoice['tax_amount'])) ?></td></tr>
+      <tr><td><?= e(setting('tax_label', 'Tax') ?: 'Tax') ?> (<?= e($invoice['tax_percent']) ?>%)</td><td class="right">+ <?= e(money($invoice['tax_amount'])) ?></td></tr>
       <tr class="grand"><td>Total</td><td class="right"><?= e(money($invoice['total'])) ?></td></tr>
     </table></div>
     <?php if ($invoice['notes']): ?><p class="muted mt"><?= nl2br(e($invoice['notes'])) ?></p><?php endif; ?>
@@ -126,17 +149,17 @@ include dirname(__DIR__, 2) . '/includes/header.php';
         <input type="hidden" name="id" value="<?= $id ?>"><input type="hidden" name="action" value="pay">
         <div class="form-grid">
           <div class="field"><label>Amount (NPR) *</label>
-            <input type="number" name="amount" min="0.01" step="0.01" max="<?= e($due) ?>" required value="<?= e($due) ?>">
+            <input type="number" name="amount" min="0.01" step="0.01" max="<?= e($due) ?>" required value="<?= e($_SERVER['REQUEST_METHOD'] === 'POST' && input('action') === 'pay' ? input('amount') : $due) ?>">
             <div class="hint">Due: <?= e(money($due)) ?>. Partial payment is fine.</div></div>
           <div class="field"><label>Method</label>
             <select name="method">
-              <?php foreach (['cash' => 'Cash', 'bank' => 'Bank transfer', 'wallet' => 'Digital wallet', 'qr' => 'QR payment', 'other' => 'Other'] as $k => $label): ?>
-                <option value="<?= $k ?>"><?= $label ?></option>
+              <?php foreach (payment_methods() as $k => $label): ?>
+                <option value="<?= $k ?>" <?= input('method', setting('default_payment_method', 'cash')) === $k ? 'selected' : '' ?>><?= e($label) ?></option>
               <?php endforeach; ?></select></div>
-          <div class="field"><label>Date</label><input type="date" name="paid_on" value="<?= date('Y-m-d') ?>"></div>
-          <div class="field"><label>Reference</label><input name="reference" placeholder="Txn ID / cheque no."></div>
+          <div class="field"><label>Date</label><input type="date" name="paid_on" value="<?= e(valid_date(input('paid_on')) && $_SERVER['REQUEST_METHOD'] === 'POST' ? input('paid_on') : date('Y-m-d')) ?>"></div>
+          <div class="field"><label>Reference</label><input name="reference" placeholder="Txn ID / cheque no." maxlength="120" value="<?= e($_SERVER['REQUEST_METHOD'] === 'POST' ? input('reference') : '') ?>"></div>
         </div>
-        <div class="field"><label>Notes</label><input name="notes"></div>
+        <div class="field"><label>Notes</label><input name="notes" value="<?= e($_SERVER['REQUEST_METHOD'] === 'POST' ? input('notes') : '') ?>"></div>
         <button class="btn btn-primary" type="submit">Record payment &amp; generate receipt</button>
       </form>
     </div>
@@ -150,7 +173,7 @@ include dirname(__DIR__, 2) . '/includes/header.php';
         <tbody>
         <?php foreach ($payments as $pay): ?>
           <tr><td><?= e($pay['receipt_no']) ?></td><td class="nowrap"><?= e(fmt_date($pay['paid_on'])) ?></td>
-            <td><?= e(ucfirst($pay['method'])) ?><?= $pay['reference'] ? '<br><span class="muted small">' . e($pay['reference']) . '</span>' : '' ?></td>
+            <td><?= e(payment_method_label($pay['method'])) ?><?= $pay['reference'] ? '<br><span class="muted small">' . e($pay['reference']) . '</span>' : '' ?></td>
             <td><?= e(money($pay['amount'])) ?></td><td><?= e($pay['receiver'] ?: '—') ?></td>
             <td><a class="btn btn-sm btn-ghost" target="_blank" href="<?= e(url('modules/payments/receipt.php?id=' . $pay['id'])) ?>">Receipt</a></td></tr>
         <?php endforeach; ?>

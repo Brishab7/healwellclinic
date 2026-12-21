@@ -31,5 +31,17 @@ INSERT INTO settings (clinic_id, setting_key, setting_value) VALUES
 (1, 'invoice_footer', 'Thank you for choosing HealWell. Please bring this invoice on your next visit.'),
 (1, 'invoice_prefix', 'HW-INV-'),
 (1, 'receipt_prefix', 'HW-RCT-'),
-(1, 'patient_prefix', 'HW-P-')
+(1, 'patient_prefix', 'HW-P-'),
+(1, 'default_discount_percent', '0'),
+(1, 'max_discount_percent', '100'),
+(1, 'tax_enabled', '1'),
+(1, 'tax_label', 'Tax'),
+(1, 'default_payment_method', 'cash'),
+(1, 'clinic_rooms', 'Room 1, Room 2, Gym Area'),
+(1, 'brand_name', 'HEALWELL'),
+(1, 'brand_tagline', 'Clinic Management'),
+(1, 'brand_primary_color', ''),
+(1, 'brand_accent_color', ''),
+(1, 'theme_default', 'light'),
+(1, 'consent_text', 'I consent to physiotherapy assessment and treatment at HealWell, and to my clinical records being stored securely by the clinic for my care.')
 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value);

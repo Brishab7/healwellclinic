@@ -33,7 +33,7 @@ $values = $appt ?? [
     'doctor_id' => $user['role'] === 'doctor' ? (my_doctor_id() ?? 0) : 0,
     'appointment_date' => valid_date(input('date')) ? input('date') : date('Y-m-d'),
     'start_time' => '10:00', 'end_time' => '',
-    'type' => 'Consultation', 'reason' => '', 'notes' => '',
+    'type' => 'Consultation', 'room' => '', 'reason' => '', 'notes' => '',
     'booking_source' => 'walk_in', 'status' => 'booked',
 ];
 
@@ -54,6 +54,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (valid_time($end)) { $end = substr($end, 0, 5); }
     $status = input('status', 'booked');
     $source = input('booking_source', 'walk_in');
+    $hasRoom = db_column_exists('appointments', 'room');
+    $room = $hasRoom ? input('room') : '';
+    if (($lenErr = too_long('Room', $room, 80))) { $errors[] = $lenErr; }
 
     // Walk-in quick registration: validate here, insert only after ALL checks pass
     // (inside the transaction below), so a rejected booking never leaves an orphan
@@ -69,7 +72,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (($lenErr = too_long('Walk-in name', $walkInName, 190)) || ($lenErr = too_long('Walk-in phone', $walkInPhone, 40))) {
             $errors[] = $lenErr;
         } else {
-            $existing = q_one('SELECT id, full_name, patient_code FROM patients WHERE clinic_id=? AND phone=? ORDER BY id DESC LIMIT 1', [$cid, $walkInPhone]);
+            $existing = null;
+            $normWalkIn = normalize_phone($walkInPhone);
+            foreach (q_all(
+                'SELECT id, full_name, patient_code, phone, alt_phone FROM patients
+                 WHERE clinic_id = ? AND (phone LIKE ? OR alt_phone LIKE ?) ORDER BY id DESC LIMIT 20',
+                [$cid, '%' . substr($normWalkIn, -7), '%' . substr($normWalkIn, -7)]
+            ) as $cand) {
+                if (normalize_phone((string)$cand['phone']) === $normWalkIn
+                    || normalize_phone((string)($cand['alt_phone'] ?? '')) === $normWalkIn) {
+                    $existing = $cand;
+                    break;
+                }
+            }
             if ($existing) {
                 $errors[] = 'A patient with this phone already exists: ' . $existing['full_name']
                     . ' (' . $existing['patient_code'] . '). Select them above instead of walk-in registration.';
@@ -128,6 +143,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($clash) {
                 $errors[] = 'Time clash: doctor already has ' . $clash['full_name'] . ' at ' . fmt_time($clash['start_time']) . ' – ' . fmt_time($clash['end_time']) . '. Choose another slot.';
             }
+            // Room conflict: same room, overlapping time, any doctor.
+            if (!$errors && $hasRoom && $room !== '') {
+                $roomClash = q_one(
+                    "SELECT a.id, a.start_time, a.end_time, p.full_name, d.full_name AS doctor_name
+                     FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id
+                     WHERE a.clinic_id=? AND a.room=? AND a.appointment_date=? AND a.id<>?
+                       AND a.status NOT IN ('cancelled','no_show','rescheduled')
+                       AND a.start_time < ? AND a.end_time > ? LIMIT 1",
+                    [$cid, $room, $date, $id, $end . ':00', $start . ':00']
+                );
+                if ($roomClash) {
+                    $errors[] = 'Room clash: ' . $room . ' is already booked for ' . $roomClash['full_name']
+                        . ' with ' . $roomClash['doctor_name'] . ' at ' . fmt_time($roomClash['start_time'])
+                        . ' – ' . fmt_time($roomClash['end_time']) . '. Choose another room or time.';
+                }
+            }
         }
     }
 
@@ -145,15 +176,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $data = [$patientId, $doctorId, $date, $start . ':00', $end . ':00', input('type', 'Consultation'),
                 input('reason') ?: null, input('notes') ?: null, $source, $status];
             if ($id) {
-                q('UPDATE appointments SET patient_id=?, doctor_id=?, appointment_date=?, start_time=?, end_time=?, type=?,
-                   reason=?, notes=?, booking_source=?, status=?, updated_by=? WHERE id=? AND clinic_id=?',
-                    array_merge($data, [$user['id'], $id, $cid]));
+                if ($hasRoom) {
+                    q('UPDATE appointments SET patient_id=?, doctor_id=?, appointment_date=?, start_time=?, end_time=?, type=?,
+                       room=?, reason=?, notes=?, booking_source=?, status=?, updated_by=? WHERE id=? AND clinic_id=?',
+                        [$patientId, $doctorId, $date, $start . ':00', $end . ':00', input('type', 'Consultation'),
+                         $room ?: null, input('reason') ?: null, input('notes') ?: null, $source, $status,
+                         $user['id'], $id, $cid]);
+                } else {
+                    q('UPDATE appointments SET patient_id=?, doctor_id=?, appointment_date=?, start_time=?, end_time=?, type=?,
+                       reason=?, notes=?, booking_source=?, status=?, updated_by=? WHERE id=? AND clinic_id=?',
+                        array_merge($data, [$user['id'], $id, $cid]));
+                }
                 log_activity('update', 'appointments', $id, 'Appointment #' . $id . ' updated/rescheduled to ' . $date . ' ' . $start);
                 flash('success', 'Appointment updated.');
             } else {
-                q('INSERT INTO appointments (clinic_id, patient_id, doctor_id, appointment_date, start_time, end_time, type,
-                   reason, notes, booking_source, status, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    array_merge([$cid], $data, [$user['id'], $user['id']]));
+                if ($hasRoom) {
+                    q('INSERT INTO appointments (clinic_id, patient_id, doctor_id, appointment_date, start_time, end_time, type,
+                       room, reason, notes, booking_source, status, created_by, updated_by)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        [$cid, $patientId, $doctorId, $date, $start . ':00', $end . ':00', input('type', 'Consultation'),
+                         $room ?: null, input('reason') ?: null, input('notes') ?: null, $source, $status,
+                         $user['id'], $user['id']]);
+                } else {
+                    q('INSERT INTO appointments (clinic_id, patient_id, doctor_id, appointment_date, start_time, end_time, type,
+                       reason, notes, booking_source, status, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        array_merge([$cid], $data, [$user['id'], $user['id']]));
+                }
                 $id = (int)db()->lastInsertId();
                 log_activity('create', 'appointments', $id, 'Appointment booked for ' . $date . ' ' . $start);
                 flash('success', 'Appointment booked.');
@@ -212,6 +260,12 @@ include dirname(__DIR__, 2) . '/includes/header.php';
           <?php foreach (['Consultation', 'Therapy Session', 'Follow-up', 'Assessment', 'Package Session'] as $t): ?>
             <option <?= ($values['type'] ?? '') === $t ? 'selected' : '' ?>><?= $t ?></option>
           <?php endforeach; ?></select></div>
+      <?php if (db_column_exists('appointments', 'room')): ?>
+      <div class="field"><label>Room</label>
+        <input name="room" list="roomList" value="<?= $v('room') ?>" placeholder="e.g. Room 1">
+        <datalist id="roomList"><?php foreach (clinic_rooms() as $room): ?><option value="<?= e($room) ?>"><?php endforeach; ?></datalist>
+        <div class="hint">Room double-booking at overlapping times is blocked. Room list: Settings → Clinic rooms.</div></div>
+      <?php endif; ?>
       <div class="field"><label>Booking source</label>
         <select name="booking_source">
           <?php foreach (['walk_in' => 'Walk-in', 'phone' => 'Phone', 'website' => 'Website', 'other' => 'Other'] as $k => $label): ?>

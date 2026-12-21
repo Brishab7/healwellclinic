@@ -26,7 +26,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $patientId = (int)($_POST['patient_id'] ?? 0);
     $invoiceDate = valid_date(input('invoice_date')) ? input('invoice_date') : date('Y-m-d');
     $discountPct = max(0, min(100, (float)($_POST['discount_percent'] ?? 0)));
-    $taxPct = max(0, min(100, (float)($_POST['tax_percent'] ?? 0)));
+    // Fixed-amount discount (optional) overrides the percent; stored percent is derived.
+    $discountFixedRaw = $_POST['discount_amount_input'] ?? '';
+    $discountFixed = is_scalar($discountFixedRaw) && $discountFixedRaw !== '' ? max(0, (float)$discountFixedRaw) : null;
+    // Tax can be switched off clinic-wide in Settings; the label (VAT/Tax) is configurable too.
+    $taxEnabled = setting('tax_enabled', '1') !== '0';
+    $taxPct = $taxEnabled ? max(0, min(100, (float)($_POST['tax_percent'] ?? 0))) : 0.0;
     $descriptions = is_array($_POST['description'] ?? null) ? $_POST['description'] : [];
     $serviceIds = is_array($_POST['service_id'] ?? null) ? $_POST['service_id'] : [];
     $quantities = is_array($_POST['quantity'] ?? null) ? $_POST['quantity'] : [];
@@ -47,6 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (($lenErr = too_long('Item description', $desc, 255))) { $errors[] = $lenErr; break; }
         if ($qty <= 0) { $errors[] = 'Quantity must be more than 0 for "' . $desc . '".'; break; }
         if ($price < 0) { $errors[] = 'Price cannot be negative for "' . $desc . '".'; break; }
+        if ($price > 9999999999.99 || $qty > 99999999) { $errors[] = 'Quantity/price is too large for "' . $desc . '".'; break; }
         $line = round($qty * $price, 2);
         $subtotal += $line;
         $items[] = [
@@ -59,13 +65,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ];
     }
     if (!$items && !$errors) { $errors[] = 'Add at least one invoice item.'; }
-    $discountAmount = round($subtotal * $discountPct / 100, 2);
+    if ($discountFixed !== null) {
+        if ($discountFixed > $subtotal) { $errors[] = 'Discount amount cannot be more than the subtotal (' . money($subtotal) . ').'; }
+        $discountAmount = round(min($discountFixed, $subtotal), 2);
+        $discountPct = $subtotal > 0 ? round($discountAmount / $subtotal * 100, 2) : 0.0;
+    } else {
+        $discountAmount = round($subtotal * $discountPct / 100, 2);
+    }
+    // Clinic discount cap (Settings). Admin may override; other roles are stopped server-side.
+    $maxDiscountPct = max(0, min(100, (float)setting('max_discount_percent', '100')));
+    if ($discountPct > $maxDiscountPct && current_user()['role'] !== 'admin') {
+        $errors[] = 'Discount ' . $discountPct . '% exceeds the clinic limit of ' . $maxDiscountPct
+            . '% set in Settings. Ask admin to create this invoice or raise the limit.';
+    }
     $taxAmount = round(($subtotal - $discountAmount) * $taxPct / 100, 2);
     $total = round($subtotal - $discountAmount + $taxAmount, 2);
 
     $initialPayment = max(0, (float)($_POST['initial_payment'] ?? 0));
-    $payMethod = input('payment_method', 'cash');
-    if (!in_array($payMethod, ['cash', 'bank', 'wallet', 'qr', 'other'], true)) { $payMethod = 'cash'; }
+    $payMethod = input('payment_method', setting('default_payment_method', 'cash'));
+    if (!isset(payment_methods()[$payMethod])) { $payMethod = 'cash'; }
     if ($initialPayment > $total) { $errors[] = 'Initial payment cannot be more than the invoice total (' . money($total) . ').'; }
     if (($lenErr = too_long('Payment reference', input('payment_reference'), 120))) { $errors[] = $lenErr; }
     // A stale/crafted service id must not break the invoice_items foreign key.
@@ -120,6 +138,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+// Re-render submitted item rows after a validation error instead of losing them.
+$itemRows = [['service_id' => 0, 'description' => '', 'quantity' => 1, 'unit_price' => 0, 'sessions_included' => 1]];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && is_array($_POST['description'] ?? null) && $_POST['description']) {
+    $itemRows = [];
+    foreach ($_POST['description'] as $idx => $desc) {
+        $itemRows[] = [
+            'service_id' => (int)(is_array($_POST['service_id'] ?? null) ? ($_POST['service_id'][$idx] ?? 0) : 0),
+            'description' => is_scalar($desc) ? (string)$desc : '',
+            'quantity' => is_array($_POST['quantity'] ?? null) && is_scalar($_POST['quantity'][$idx] ?? null) ? $_POST['quantity'][$idx] : 1,
+            'unit_price' => is_array($_POST['unit_price'] ?? null) && is_scalar($_POST['unit_price'][$idx] ?? null) ? $_POST['unit_price'][$idx] : 0,
+            'sessions_included' => is_array($_POST['sessions_included'] ?? null) && is_scalar($_POST['sessions_included'][$idx] ?? null) ? $_POST['sessions_included'][$idx] : 1,
+        ];
+    }
+}
 $pageTitle = 'New invoice';
 $pageSubtitle = 'Consultation, therapy sessions or packages — partial payment supported';
 $activeNav = 'billing';
@@ -136,28 +168,34 @@ include dirname(__DIR__, 2) . '/includes/header.php';
             <option value="<?= (int)$p['id'] ?>" <?= $selectedPatient === (int)$p['id'] ? 'selected' : '' ?>><?= e($p['full_name']) ?> (<?= e($p['patient_code']) ?> · <?= e($p['phone']) ?>)<?= !empty($p['is_archived']) ? ' (archived)' : '' ?></option>
           <?php endforeach; ?></select></div>
       <div class="field"><label>Invoice date</label><input type="date" name="invoice_date" value="<?= e($_POST['invoice_date'] ?? date('Y-m-d')) ?>"></div>
-      <div class="field"><label>Discount %</label><input type="number" id="discountPercent" name="discount_percent" min="0" max="100" step="0.01" value="<?= e($_POST['discount_percent'] ?? 0) ?>"></div>
-      <div class="field"><label>Tax %</label><input type="number" id="taxPercent" name="tax_percent" min="0" max="100" step="0.01" value="<?= e($_POST['tax_percent'] ?? setting('tax_percent', '0')) ?>"></div>
+      <div class="field"><label>Discount %</label><input type="number" id="discountPercent" name="discount_percent" min="0" max="100" step="0.01" value="<?= e($_POST['discount_percent'] ?? setting('default_discount_percent', '0')) ?>">
+        <div class="hint">Default + max limit from Settings (max <?= e(setting('max_discount_percent', '100')) ?>% for non-admin).</div></div>
+      <div class="field"><label>…or fixed discount amount (NPR)</label><input type="number" id="discountAmountInput" name="discount_amount_input" min="0" step="0.01" value="<?= e($_POST['discount_amount_input'] ?? '') ?>" placeholder="Overrides % if filled"></div>
+      <?php if (setting('tax_enabled', '1') !== '0'): ?>
+      <div class="field"><label><?= e(setting('tax_label', 'Tax') ?: 'Tax') ?> %</label><input type="number" id="taxPercent" name="tax_percent" min="0" max="100" step="0.01" value="<?= e($_POST['tax_percent'] ?? setting('tax_percent', '0')) ?>"></div>
+      <?php endif; ?>
     </div>
 
     <h2 class="mt">Items</h2>
     <div class="table-wrap"><table class="data">
       <thead><tr><th style="min-width:200px">Service</th><th style="min-width:200px">Description *</th><th>Qty</th><th>Unit price (NPR)</th><th>Sessions incl.</th><th>Line total</th><th></th></tr></thead>
       <tbody id="invoiceItems">
+        <?php foreach ($itemRows as $row): ?>
         <tr>
           <td><select class="item-service" name="service_id[]">
             <option value="0">— Custom item —</option>
             <?php foreach ($services as $s): ?>
-              <option value="<?= (int)$s['id'] ?>" data-price="<?= e($s['price']) ?>" data-name="<?= e($s['name']) ?>" data-sessions="<?= (int)$s['sessions_included'] ?>">
+              <option value="<?= (int)$s['id'] ?>" data-price="<?= e($s['price']) ?>" data-name="<?= e($s['name']) ?>" data-sessions="<?= (int)$s['sessions_included'] ?>" <?= (int)$row['service_id'] === (int)$s['id'] ? 'selected' : '' ?>>
                 <?= e($s['name']) ?> (<?= e(money($s['price'])) ?>)</option>
             <?php endforeach; ?></select></td>
-          <td><input class="item-desc" name="description[]" required placeholder="e.g. 10-Session Package"></td>
-          <td><input class="item-qty" type="number" name="quantity[]" min="0.01" step="0.01" value="1" style="width:80px"></td>
-          <td><input class="item-price" type="number" name="unit_price[]" min="0" step="0.01" value="0" style="width:120px"></td>
-          <td><input class="item-sessions" type="number" name="sessions_included[]" min="1" value="1" style="width:80px"></td>
+          <td><input class="item-desc" name="description[]" required placeholder="e.g. 10-Session Package" value="<?= e($row['description']) ?>"></td>
+          <td><input class="item-qty" type="number" name="quantity[]" min="0.01" step="0.01" value="<?= e($row['quantity']) ?>" style="width:80px"></td>
+          <td><input class="item-price" type="number" name="unit_price[]" min="0" step="0.01" value="<?= e($row['unit_price']) ?>" style="width:120px"></td>
+          <td><input class="item-sessions" type="number" name="sessions_included[]" min="1" value="<?= e($row['sessions_included']) ?>" style="width:80px"></td>
           <td class="item-line nowrap">0.00</td>
           <td><button type="button" class="btn btn-sm btn-ghost remove-row">Remove</button></td>
         </tr>
+        <?php endforeach; ?>
       </tbody>
     </table></div>
     <p><button type="button" class="btn btn-ghost" id="addItemRow">+ Add item</button></p>
@@ -166,7 +204,7 @@ include dirname(__DIR__, 2) . '/includes/header.php';
       <table>
         <tr><td>Subtotal</td><td class="right">NPR <span id="sumSubtotal">0.00</span></td></tr>
         <tr><td>Discount</td><td class="right">− NPR <span id="sumDiscount">0.00</span></td></tr>
-        <tr><td>Tax</td><td class="right">+ NPR <span id="sumTax">0.00</span></td></tr>
+        <tr><td><?= e(setting('tax_label', 'Tax') ?: 'Tax') ?></td><td class="right">+ NPR <span id="sumTax">0.00</span></td></tr>
         <tr class="grand"><td>Total</td><td class="right">NPR <span id="sumTotal">0.00</span></td></tr>
       </table>
     </div>
@@ -178,9 +216,10 @@ include dirname(__DIR__, 2) . '/includes/header.php';
           <div class="hint">Example: package NPR 5,000, paid now 2,000 → due 3,000 tracked automatically.</div></div>
         <div class="field"><label>Method</label>
           <select name="payment_method">
-            <?php foreach (['cash' => 'Cash', 'bank' => 'Bank transfer', 'wallet' => 'Digital wallet', 'qr' => 'QR payment', 'other' => 'Other'] as $k => $label): ?>
-              <option value="<?= $k ?>"><?= $label ?></option>
-            <?php endforeach; ?></select></div>
+            <?php foreach (payment_methods() as $k => $label): ?>
+              <option value="<?= $k ?>" <?= input('payment_method', setting('default_payment_method', 'cash')) === $k ? 'selected' : '' ?>><?= e($label) ?></option>
+            <?php endforeach; ?></select>
+          <div class="hint">Cash, eSewa, Khalti, FonePay, bank… Put the wallet txn id in Reference.</div></div>
         <div class="field"><label>Reference (txn id etc.)</label><input name="payment_reference" value="<?= e($_POST['payment_reference'] ?? '') ?>"></div>
       </div>
     </fieldset>

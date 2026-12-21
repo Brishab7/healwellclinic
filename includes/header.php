@@ -25,6 +25,9 @@ function nav_icon(string $name): string
         'backup' => '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
         'activity' => '<path d="M12 8v5l3 2"/><circle cx="12" cy="12" r="9"/>',
         'bell' => '<path d="M18 16v-5a6 6 0 1 0-12 0v5l-2 3h16z"/><path d="M10 21a2 2 0 0 0 4 0"/>',
+        'physio' => '<circle cx="13" cy="4" r="2"/><path d="M13 8l-3 5 3 3v5M10 13l-3 2M13 16l4 2 1 4M9 9l4-1 3 3"/>',
+        'inventory' => '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+        'attendance' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 16l2 2 4-4"/>',
     ];
     $p = $paths[$name] ?? $paths['dashboard'];
     return '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $p . '</svg>';
@@ -37,6 +40,9 @@ $navItems = [
     ['appointments', 'Appointments', 'modules/appointments/', 'appointments.view'],
     ['doctors', 'Doctors', 'modules/doctors/', 'doctors.view'],
     ['treatments', 'Treatment Plans', 'modules/treatments/', 'treatments.view'],
+    ['physio', 'Physio Assessment', 'modules/physio/', 'physio.view'],
+    ['inventory', 'Inventory', 'modules/inventory/', 'inventory.view'],
+    ['attendance', 'Attendance & Leave', 'modules/attendance/', 'attendance.view'],
     ['services', 'Services & Prices', 'modules/services/', 'services.view'],
     ['billing', 'Billing & Payments', 'modules/billing/', 'billing.view'],
     ['documents', 'Documents', 'modules/documents/', 'documents.view'],
@@ -51,15 +57,22 @@ $navItems = [
 ];
 $clinicName = setting('clinic_name', 'HealWell Physiotherapy');
 $notifCount = $user ? notifications_count() : 0;
+// Branding/theme from Settings (validated hex only — never raw CSS from the DB).
+$brandName = setting('brand_name', 'HEALWELL') ?: 'HEALWELL';
+$brandTagline = setting('brand_tagline', 'Clinic Management') ?: 'Clinic Management';
+$themeDefault = in_array(setting('theme_default', 'light'), ['light', 'dark'], true) ? setting('theme_default', 'light') : 'light';
+$brandPrimary = preg_match('/^#[0-9a-fA-F]{6}$/', setting('brand_primary_color', '')) ? setting('brand_primary_color') : '';
+$brandAccent = preg_match('/^#[0-9a-fA-F]{6}$/', setting('brand_accent_color', '')) ? setting('brand_accent_color') : '';
 ?>
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="<?= e($themeDefault) ?>">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($pageTitle) ?> · HEALWELL Clinic Management</title>
 <link rel="icon" href="<?= e(url('assets/images/logo.svg')) ?>" type="image/svg+xml">
 <link rel="stylesheet" href="<?= e(url('assets/css/app.css')) ?>">
+<?php if ($brandPrimary || $brandAccent): ?><style>:root{<?= $brandPrimary ? '--blue:' . e($brandPrimary) . ';--blue-dark:' . e($brandPrimary) . ';' : '' ?><?= $brandAccent ? '--teal:' . e($brandAccent) . ';--teal-dark:' . e($brandAccent) . ';--sidebar-active:' . e($brandAccent) . ';' : '' ?>}</style><?php endif; ?>
 <script>
 (function(){try{var t=localStorage.getItem('hw-theme');if(t){document.documentElement.setAttribute('data-theme',t);}
 if(localStorage.getItem('hw-sidebar')==='collapsed'){document.documentElement.classList.add('sidebar-collapsed');}}catch(e){}})();
@@ -70,7 +83,7 @@ if(localStorage.getItem('hw-sidebar')==='collapsed'){document.documentElement.cl
   <aside class="sidebar" id="sidebar">
     <a class="brand" href="<?= e(url('modules/dashboard/')) ?>">
       <img src="<?= e(url('assets/images/logo.svg')) ?>" alt="HealWell logo" width="38" height="38">
-      <span class="brand-text"><strong>HEALWELL</strong><small>Clinic Management</small></span>
+      <span class="brand-text"><strong><?= e($brandName) ?></strong><small><?= e($brandTagline) ?></small></span>
     </a>
     <nav class="sidebar-nav" aria-label="Main">
       <?php foreach ($navItems as [$key, $label, $path, $perm]): ?>
@@ -108,7 +121,7 @@ if(localStorage.getItem('hw-sidebar')==='collapsed'){document.documentElement.cl
         <div class="user-menu">
           <button class="user-chip" id="userMenuBtn" type="button" aria-haspopup="true">
             <span class="avatar"><?= e(mb_strtoupper(mb_substr($user['name'] ?? 'U', 0, 1))) ?></span>
-            <span class="user-meta"><strong><?= e($user['name'] ?? '') ?></strong><small><?= e(ucfirst($user['role'] ?? '')) ?></small></span>
+            <span class="user-meta"><strong><?= e($user['name'] ?? '') ?></strong><small><?= e(role_label((string)($user['role'] ?? ''))) ?></small></span>
           </button>
           <div class="user-dropdown" id="userDropdown">
             <a href="<?= e(url('modules/settings/profile.php')) ?>">My profile &amp; password</a>

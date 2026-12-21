@@ -83,7 +83,10 @@ include dirname(__DIR__, 2) . '/includes/header.php';
         <td><?= (int)$s['session_no'] ?></td>
         <td class="nowrap"><?= e(fmt_date($s['session_date'])) ?><?= $s['duration_min'] ? '<br><span class="muted small">' . (int)$s['duration_min'] . ' min</span>' : '' ?></td>
         <td><?= nl2br(e($s['therapy_performed'] ?: '—')) ?><?= $s['treatment_notes'] ? '<br><span class="muted small">' . nl2br(e($s['treatment_notes'])) . '</span>' : '' ?></td>
-        <td><?= e($s['condition_before'] ?: '—') ?> → <?= e($s['condition_after'] ?: '—') ?></td>
+        <td><?= e($s['condition_before'] ?: '—') ?> → <?= e($s['condition_after'] ?: '—') ?>
+          <?php if (isset($s['pain_before']) && ($s['pain_before'] !== null || $s['pain_after'] !== null)): ?>
+            <br><span class="muted small">Pain <?= $s['pain_before'] !== null ? (int)$s['pain_before'] : '—' ?> → <?= $s['pain_after'] !== null ? (int)$s['pain_after'] : '—' ?>/10</span>
+          <?php endif; ?></td>
         <td><?= e($s['patient_response'] ?: '—') ?></td>
         <td><?= nl2br(e($s['home_exercise'] ?: '—')) ?></td>
         <td class="nowrap"><?= e(fmt_date($s['next_appointment_date'])) ?></td>

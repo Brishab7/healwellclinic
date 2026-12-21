@@ -5,7 +5,11 @@ $cid = clinic_id();
 $errors = [];
 $keys = ['clinic_name', 'clinic_address', 'clinic_phone', 'clinic_mobile', 'clinic_email', 'clinic_website',
     'consultation_fee', 'currency', 'open_time', 'close_time', 'default_duration_min', 'tax_percent',
-    'invoice_footer', 'clinic_pan', 'invoice_prefix', 'receipt_prefix', 'patient_prefix'];
+    'invoice_footer', 'clinic_pan', 'invoice_prefix', 'receipt_prefix', 'patient_prefix',
+    // 2026-12-21: billing configuration, rooms, theme/branding, consent text.
+    'default_discount_percent', 'max_discount_percent', 'tax_label', 'default_payment_method',
+    'clinic_rooms', 'brand_name', 'brand_tagline', 'brand_primary_color', 'brand_accent_color',
+    'theme_default', 'consent_text'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
@@ -39,6 +43,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = $label . ' must be 1–20 characters: letters, numbers and hyphens only.';
         }
     }
+    // Billing / branding validation (values feed money, invoice and header CSS).
+    foreach ([['Default discount %', 'default_discount_percent'], ['Max discount %', 'max_discount_percent']] as [$label, $key]) {
+        $val = input($key);
+        if (!is_numeric($val) || (float)$val < 0 || (float)$val > 100) {
+            $errors[] = $label . ' must be between 0 and 100.';
+        }
+    }
+    if (is_numeric(input('default_discount_percent')) && is_numeric(input('max_discount_percent'))
+        && (float)input('default_discount_percent') > (float)input('max_discount_percent')) {
+        $errors[] = 'Default discount % cannot be more than max discount %.';
+    }
+    if (!isset(payment_methods()[input('default_payment_method', 'cash')])) {
+        $errors[] = 'Invalid default payment method.';
+    }
+    foreach ([['Brand primary colour', 'brand_primary_color'], ['Brand accent colour', 'brand_accent_color']] as [$label, $key]) {
+        $val = input($key);
+        if ($val !== '' && !preg_match('/^#[0-9a-fA-F]{6}$/', $val)) {
+            $errors[] = $label . ' must be a hex colour like #0b4f7c (or blank for default).';
+        }
+    }
+    if (!in_array(input('theme_default', 'light'), ['light', 'dark'], true)) {
+        $errors[] = 'Default theme must be light or dark.';
+    }
+    foreach ([['Tax label', input('tax_label'), 40], ['Clinic rooms', input('clinic_rooms'), 500],
+              ['Brand name', input('brand_name'), 60], ['Brand tagline', input('brand_tagline'), 80]] as [$label, $val, $max]) {
+        if (($lenErr = too_long($label, $val, $max))) { $errors[] = $lenErr; }
+    }
     if (!$errors) {
       try {
         db()->beginTransaction();
@@ -50,6 +81,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         q('INSERT INTO settings (clinic_id, setting_key, setting_value) VALUES (?, ?, ?)
            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
             [$cid, 'closed_days', implode(',', $closedDays)]);
+        q('INSERT INTO settings (clinic_id, setting_key, setting_value) VALUES (?, ?, ?)
+           ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
+            [$cid, 'tax_enabled', !empty($_POST['tax_enabled']) ? '1' : '0']);
         // Keep the Initial Consultation service price in sync with the fee setting.
         q("UPDATE services SET price=? WHERE clinic_id=? AND name='Initial Consultation'",
             [(float)input('consultation_fee'), $cid]);
@@ -107,6 +141,9 @@ include dirname(__DIR__, 2) . '/includes/header.php';
           <div class="hint">Saving also updates the Initial Consultation price in Services &amp; Prices.</div></div>
         <div class="field"><label>Default tax %</label>
           <input type="number" name="tax_percent" min="0" max="100" step="0.01" value="<?= e($sv('tax_percent', '0')) ?>"></div>
+        <div class="field"><label>Clinic rooms (comma separated)</label>
+          <input name="clinic_rooms" value="<?= e($sv('clinic_rooms', 'Room 1, Room 2, Gym Area')) ?>">
+          <div class="hint">Used in appointment booking; room double-booking is blocked automatically.</div></div>
         <div class="field"><label>Currency</label><input name="currency" value="<?= e($sv('currency', 'NPR')) ?>"></div>
       </div>
       <div class="field"><label>Closed days</label>
@@ -125,6 +162,47 @@ include dirname(__DIR__, 2) . '/includes/header.php';
         <div class="field"><label>Patient ID prefix</label><input name="patient_prefix" value="<?= e($sv('patient_prefix', 'HW-P-')) ?>"></div>
       </div>
       <div class="field"><label>Invoice footer</label><textarea name="invoice_footer" rows="2"><?= e($sv('invoice_footer')) ?></textarea></div>
+    </fieldset>
+    <fieldset><legend>Billing — discount, tax &amp; payment methods</legend>
+      <div class="form-grid">
+        <div class="field"><label>Default discount % (new invoices)</label>
+          <input type="number" name="default_discount_percent" min="0" max="100" step="0.01" value="<?= e($sv('default_discount_percent', '0')) ?>"></div>
+        <div class="field"><label>Max discount % (non-admin limit)</label>
+          <input type="number" name="max_discount_percent" min="0" max="100" step="0.01" value="<?= e($sv('max_discount_percent', '100')) ?>">
+          <div class="hint">Receptionist/accountant cannot exceed this; admin can override.</div></div>
+        <div class="field"><label>Tax label</label>
+          <input name="tax_label" value="<?= e($sv('tax_label', 'Tax')) ?>" placeholder="Tax / VAT">
+          <div class="hint">Shown on invoices, bills and reports.</div></div>
+        <div class="field"><label>Default payment method</label>
+          <select name="default_payment_method">
+            <?php foreach (payment_methods() as $k => $label): ?>
+              <option value="<?= $k ?>" <?= $sv('default_payment_method', 'cash') === $k ? 'selected' : '' ?>><?= e($label) ?></option>
+            <?php endforeach; ?></select>
+          <div class="hint">Cash, eSewa, Khalti, FonePay and bank are all recorded per payment.</div></div>
+      </div>
+      <label class="checkline mb"><input type="checkbox" name="tax_enabled" value="1"
+        <?= ($isPost ? !empty($_POST['tax_enabled']) : setting('tax_enabled', '1') !== '0') ? 'checked' : '' ?>>
+        Charge tax on invoices (uncheck to hide tax everywhere and force 0%)</label>
+    </fieldset>
+    <fieldset><legend>Theme &amp; branding</legend>
+      <div class="form-grid">
+        <div class="field"><label>Brand name (sidebar)</label><input name="brand_name" value="<?= e($sv('brand_name', 'HEALWELL')) ?>"></div>
+        <div class="field"><label>Brand tagline</label><input name="brand_tagline" value="<?= e($sv('brand_tagline', 'Clinic Management')) ?>"></div>
+        <div class="field"><label>Primary colour (hex, blank = default blue)</label>
+          <input name="brand_primary_color" value="<?= e($sv('brand_primary_color')) ?>" placeholder="#0b4f7c" pattern="#[0-9a-fA-F]{6}"></div>
+        <div class="field"><label>Accent colour (hex, blank = default teal)</label>
+          <input name="brand_accent_color" value="<?= e($sv('brand_accent_color')) ?>" placeholder="#0e9594" pattern="#[0-9a-fA-F]{6}"></div>
+        <div class="field"><label>Default theme (new browsers)</label>
+          <select name="theme_default">
+            <option value="light" <?= $sv('theme_default', 'light') === 'light' ? 'selected' : '' ?>>Light</option>
+            <option value="dark" <?= $sv('theme_default', 'light') === 'dark' ? 'selected' : '' ?>>Dark</option>
+          </select>
+          <div class="hint">Each user can still toggle light/dark in the top bar; their choice is remembered.</div></div>
+      </div>
+    </fieldset>
+    <fieldset><legend>Patient consent text</legend>
+      <div class="field"><label>Default consent wording (printed on consent form)</label>
+        <textarea name="consent_text" rows="3"><?= e($sv('consent_text', 'I consent to physiotherapy assessment and treatment at HealWell, and to my clinical records being stored securely by the clinic for my care.')) ?></textarea></div>
     </fieldset>
     <div class="form-actions"><button class="btn btn-primary" type="submit">Save settings</button></div>
   </div>

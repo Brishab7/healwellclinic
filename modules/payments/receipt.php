@@ -48,7 +48,7 @@ $dueAfter = (float)$pay['total'] - $paidAsOfReceipt;
   <dl class="dl">
     <div><dt>Received from</dt><dd><?= e($pay['patient_name']) ?> (<?= e($pay['patient_code']) ?>)</dd></div>
     <div><dt>Against invoice</dt><dd><?= e($pay['invoice_no']) ?></dd></div>
-    <div><dt>Payment method</dt><dd><?= e(ucfirst($pay['method'])) ?><?= $pay['reference'] ? ' · Ref: ' . e($pay['reference']) : '' ?></dd></div>
+    <div><dt>Payment method</dt><dd><?= e(payment_method_label($pay['method'])) ?><?= $pay['reference'] ? ' · Ref: ' . e($pay['reference']) : '' ?></dd></div>
     <div><dt>Received by</dt><dd><?= e($pay['receiver'] ?: '—') ?></dd></div>
   </dl>
   <div class="invoice-totals mt"><table>

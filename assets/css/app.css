@@ -288,3 +288,22 @@ html[data-theme="dark"] .tab.active{color:#4fc3c2}
  .member-card{box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
  .hw-letterhead,.mc-head,.hw-bill-table th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* 2026-12-21: calendar month view, patient timeline, pain scale */
+.month-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+.month-head{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;padding:2px 4px}
+.month-day{border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px;min-height:92px;background:var(--card)}
+.month-day.other-month{opacity:.45}
+.month-day.today{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+.month-day.closed{background:var(--muted-bg)}
+.month-day .day-num{font-weight:700;font-size:13px}
+.month-day .day-count{display:block;margin-top:4px;font-size:12.5px}
+.timeline{list-style:none;margin:0;padding:0 0 0 18px;border-left:2px solid var(--border)}
+.timeline li{position:relative;padding:0 0 16px 12px}
+.timeline li:before{content:"";position:absolute;left:-25px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--teal);border:2px solid var(--card)}
+.timeline .tl-date{font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.4px}
+.pain-scale{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.pain-dot{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;border:1px solid var(--border);font-size:13px;font-weight:700;background:var(--muted-bg);color:var(--muted)}
+.pain-dot.on{background:var(--danger);border-color:var(--danger);color:#fff}
+@media (max-width:1020px){.month-grid{grid-template-columns:repeat(2,1fr)}.month-head{display:none}}
+@media (max-width:560px){.month-grid{grid-template-columns:1fr}}

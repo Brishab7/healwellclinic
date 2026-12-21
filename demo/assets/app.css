@@ -288,3 +288,31 @@ html[data-theme="dark"] .tab.active{color:#4fc3c2}
  .member-card{box-shadow:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
  .hw-letterhead,.mc-head,.hw-bill-table th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+/* Demo upgrade: filters, clickable stats, charts, calendar, timeline */
+.stat-card.clickable{text-align:left;font:inherit;color:var(--text);cursor:pointer;width:100%}
+.stat-card.clickable:hover{border-color:var(--teal);transform:translateY(-1px)}
+.filter-bar{padding:14px 18px}
+.preset-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.custom-row{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin-top:12px}
+.custom-row input,#apptAnchor{padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);font:inherit}
+.chart{width:100%;height:auto;display:block}
+.donut-wrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.donut{width:180px;flex:none}
+.legend{list-style:none;margin:0;padding:0;font-size:13.5px}
+.legend li{margin:5px 0}.legend span{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px}
+.month-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+.month-head{font-size:12px;color:var(--muted);font-weight:700;text-align:center}
+.month-cell{min-height:92px;text-align:left;border:1px solid var(--border);border-radius:10px;background:var(--card);
+  color:var(--text);font:inherit;font-size:12px;padding:8px;cursor:pointer;display:flex;flex-direction:column;gap:3px;overflow:hidden}
+.month-cell:hover{border-color:var(--teal)}
+.month-cell.dim{opacity:.45}.month-cell.today{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+.timeline{list-style:none;margin:14px 0;padding:0}
+.timeline li{display:flex;gap:14px;padding:9px 2px;border-bottom:1px solid var(--border);font-size:14px}
+.tl-date{flex:0 0 92px;color:var(--muted);font-weight:600}
+.mini{padding:12px 2px;border-bottom:1px solid var(--border);font-size:14px}
+.mini:last-child{border-bottom:none}
+.report-print{background:#fff;color:#16232e;padding:28px;font-family:Arial,sans-serif}
+html[data-theme="dark"] .login-card{background:var(--card);color:var(--text)}
+html[data-theme="dark"] .role-btn{background:var(--card);color:var(--text)}
+@media(max-width:760px){.month-grid{gap:4px}.month-cell{min-height:64px;font-size:10.5px;padding:5px}}
