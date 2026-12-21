@@ -1,0 +1,10 @@
+# Real configuration contains the database password — never commit it
+config/config.php
+# Uploaded patient documents/photos — never commit patient data
+uploads/documents/*
+uploads/patients/*
+!uploads/documents/.htaccess
+!uploads/documents/index.html
+!uploads/patients/.htaccess
+!uploads/patients/index.html
+*.log

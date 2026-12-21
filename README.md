@@ -1,2 +1,118 @@
-# healwellclinic
-Clinic software 
+# HEALWELL — Clinic Management System
+
+Complete clinic management software for **HealWell Physiotherapy & Sports Rehabilitation**
+(Malepatan, Pokhara-05): patients, appointments, doctors, treatment plans, therapy
+sessions, services/prices, billing with partial payments and packages, medical
+documents, expenses, staff/salary, reports, notifications, activity log and backups.
+
+**Technology:** HTML5, CSS3, vanilla JavaScript, PHP (PDO), MySQL. No frameworks,
+no CDN — runs offline on XAMPP and on normal shared hosting.
+Architecture, permissions and roadmap: see `ARCHITECTURE.md`.
+Test status: see `TEST-CHECKLIST.md`.
+
+> **Important:** Free hosting (InfinityFree) is for **demo/testing with fictional data only**.
+> Real patient records need secure paid hosting with HTTPS, reliable backups and privacy
+> safeguards. Never put real patient data on free hosting.
+
+---
+
+## Install on XAMPP (5 steps)
+
+1. Install XAMPP, start **Apache** and **MySQL** from the XAMPP control panel.
+2. Copy this folder into `C:\xampp\htdocs\healwell` (so `index.php` is inside `healwell`).
+3. Open `http://localhost/healwell/setup.php` in your browser.
+4. Fill the installer: DB host `localhost`, DB name `healwell_clinic`, DB user `root`,
+   DB password empty (XAMPP default), then your admin name, email and a password **you choose**
+   (minimum 8 characters). Click **Install HEALWELL**.
+5. **Delete `setup.php`** from the folder, then log in at `http://localhost/healwell/`.
+
+First things after login:
+- **Services & Prices** — set real prices for the 4 treatments and create packages
+  (e.g. “10-Session Package”, sessions included = 10). Prices start unset on purpose;
+  only Initial Consultation is NPR 600.
+- **Users & Roles** — create doctor/receptionist logins.
+- **Doctors** — add the physiotherapist (e.g. Binay Baral), set working days
+  (Sun–Fri), and link the doctor login so they see only their own patients.
+- **Settings** — confirm clinic details, hours (Sun–Fri 8 AM–8 PM, Saturday closed),
+  invoice footer.
+- Register the first patient and book an appointment.
+
+## Install on InfinityFree (demo only)
+
+1. Create the hosting account and a MySQL database in the control panel.
+   Note the **MySQL hostname** (like `sql123.infinityfree.com`), database name,
+   username and password shown there.
+2. Upload all files of this folder into `htdocs/` (File Manager or FTP),
+   keeping the folder structure.
+3. Open `https://your-domain/setup.php`, enter the InfinityFree database details
+   (host is **not** localhost there) and create your admin account.
+4. **Delete `setup.php`** immediately after installation.
+5. Use fictional/demo patients only. Download a backup from **Backup** regularly;
+   free accounts can be suspended and storage/database limits are small
+   (~5 GB disk, ~30,000 files, small per-database cap).
+
+## Manual install (alternative)
+
+1. Create a MySQL database and user.
+2. Import `database/schema.sql`, then `database/seed.sql` (phpMyAdmin → Import).
+3. Copy `config/config.sample.php` to `config/config.php` and fill in DB details.
+4. Open `setup.php` once to create the first admin (it detects the existing config),
+   then delete `setup.php`.
+
+## Folder structure
+
+```
+healwell-clinic-software/
+├── index.php  setup.php  .htaccess
+├── assets/css/app.css · assets/js/app.js · assets/images/logo.svg
+├── config/        config.sample.php · database.php · config.php (created by setup, private)
+├── includes/      bootstrap · auth · permissions · functions · notifications · header · footer
+├── auth/          login.php · logout.php
+├── modules/       dashboard patients appointments doctors treatments sessions services
+│                  billing payments documents expenses staff reports notifications
+│                  activity backups users settings
+├── uploads/       patients/ documents/   (web-denied; files served via authenticated PHP)
+└── database/      schema.sql · seed.sql  (web-denied)
+```
+
+## Everyday use (quick guide)
+
+- **Reception:** register patient → book appointment → after visit create invoice →
+  receive full/partial payment → print invoice/receipt. Pending dues show on the
+  dashboard and in Notifications.
+- **Doctor:** log in to see own appointments/patients → open treatment plan →
+  record each session (progress % and remaining sessions update automatically) →
+  view X-ray/report documents.
+- **Admin/owner:** set prices, manage users/doctors/staff, record expenses and salary,
+  read reports (invoiced vs collected kept separate), download backups, review activity log.
+- **Package example:** invoice a 10-session package NPR 5,000, receive NPR 2,000 now →
+  due NPR 3,000 stays on the invoice; sessions completed/remaining are tracked on the
+  treatment plan without re-billing.
+
+## Backup & restore
+
+- **Backup** page (admin) downloads a full `.sql` of the database and logs the history.
+  Store it privately (encrypted drive/private cloud). Also copy the `uploads/` folder —
+  documents/photos are files, not in the database.
+- **Restore:** create an empty database → import the `.sql` → restore `uploads/` →
+  update `config/config.php` → log in and verify counts. Test a restore before you need it.
+- Recommended: manual backup at least weekly on shared hosting; automated daily backups
+  on production hosting.
+
+## Security notes
+
+- No default password exists. The first admin password is chosen in `setup.php`;
+  delete `setup.php` after installing. Change passwords in **My profile**.
+- Role permissions are checked on the server for every action (receptionist cannot see
+  clinical notes/settings/financial reports; doctors see only assigned records).
+- Uploads are MIME-validated, size-limited, renamed randomly and stored in a web-denied
+  folder; downloads require login. Photos are compressed in the browser toward ~300 KB.
+- Keep `config/config.php` private — it contains the database password. It is blocked
+  from web access by `.htaccess`, but never share or commit it.
+
+## Requirements
+
+- PHP 7.4+ (8.x recommended) with PDO MySQL, fileinfo, mbstring.
+- MySQL 5.7+ / MariaDB 10.3+ (InnoDB, utf8mb4).
+- Apache with `.htaccess` allowed (XAMPP/shared hosting default), or equivalent
+  deny rules for `config/`, `database/`, `includes/`, `uploads/` on other servers.

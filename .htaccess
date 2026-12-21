@@ -1,0 +1,21 @@
+# HEALWELL Clinic Management — Apache hardening (XAMPP / InfinityFree / shared hosting)
+Options -Indexes
+ServerSignature Off
+
+<FilesMatch "(config\.php|config\.sample\.php)$">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+  Header set X-Frame-Options "SAMEORIGIN"
+  Header set Referrer-Policy "same-origin"
+</IfModule>
+
+<IfModule mod_php.c>
+  php_flag display_errors Off
+  php_flag expose_php Off
+  # App allows 5 MB documents/photos; stock XAMPP upload_max_filesize is only 2M.
+  php_value upload_max_filesize 10M
+  php_value post_max_size 12M
+</IfModule>

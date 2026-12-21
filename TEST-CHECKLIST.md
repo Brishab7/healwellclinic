@@ -1,0 +1,90 @@
+# HEALWELL Clinic Management — Test Checklist
+
+## What was actually tested in the build environment
+
+| Check | Result |
+|---|---|
+| PHP CLI lint (`php -l`) | **Not run — PHP is not installed in the build environment.** An `apt-get install php-cli php-mysql mariadb-server` attempt was made; package download hung on the network and was stopped. No PHP execution is claimed. |
+| Live MySQL install / smoke test | **Not run** — no MySQL/MariaDB available in the build environment (same reason). Schema/seed were reviewed statically (17 tables, FK order, statement splitting used by setup.php). |
+| JavaScript syntax | ✅ `node --check assets/js/app.js` passed (Node v24). |
+| PHP structural check | ✅ All 45 PHP files: brace/paren/bracket balance verified with a quote/comment-aware tokenizer. |
+| CSRF coverage | ✅ Static scan: every `method="post"` form includes a CSRF field. |
+| Permission coverage | ✅ Static scan: every module page calls `require_perm()`/`require_login()`. |
+| Link targets | ✅ Static scan: all 33 internal `url()` targets exist on disk. |
+| SQL injection pattern scan | ✅ No direct `$_GET/$_POST` interpolation into SQL found; queries use PDO prepared statements (clinic_id scoping reviewed per module). |
+| Manual code review | ✅ Insert column/placeholder counts reviewed; one session-insert count bug found and fixed; doctor record-scoping added to dashboard/documents lists. |
+
+**Therefore: first real run must happen on Brishab's XAMPP using the checklist below.
+Do not enter real patient data until the XAMPP pilot passes and production hosting is ready.**
+
+## XAMPP pilot checklist (tick each)
+
+### Install & auth
+- [ ] Copy folder to `htdocs/healwell`, start Apache+MySQL, open `setup.php`
+- [ ] Installer creates DB/tables/seed and admin with your chosen password
+- [ ] Re-opening `setup.php` says “Already installed” (locked); then delete `setup.php`
+- [ ] Wrong password shows error; correct login reaches dashboard; logout works
+- [ ] Directly opening `config/config.php`, `database/schema.sql`, `uploads/` in browser is denied (403)
+
+### Roles & permissions (create doctor + receptionist users, link doctor login)
+- [ ] Receptionist: cannot open Reports/Expenses/Settings/Users/Backup/Treatments/Documents (403)
+- [ ] Receptionist: patient profile has no Medical/Treatment/Documents tabs
+- [ ] Doctor: sees only own appointments/patients; opening another doctor's patient gives 403
+- [ ] Doctor: cannot open Billing/Reports/Expenses (403)
+- [ ] Admin: everything accessible; cannot deactivate own account or last admin
+
+### Patients & appointments
+- [ ] Register patient → ID `HW-P-000001`, age auto from DOB, photo uploads and displays
+- [ ] Same phone again → duplicate warning with link to existing record
+- [ ] Search by name / phone / ID works; archive hides from active list, restore brings back
+- [ ] Book appointment Sun–Fri 8 AM–8 PM; Saturday booking is rejected with clear message
+- [ ] Overlapping appointment for same doctor is rejected naming the clash; back-to-back slot is allowed
+- [ ] Outside doctor hours / non-working day rejected; walk-in quick-register creates patient + booking
+- [ ] Walk-in booking rejected (e.g. Saturday/clash) does NOT create a patient; retrying does not duplicate them
+- [ ] Status flow Booked → Confirmed → Checked In → In Progress → Completed; week view shows correctly
+
+### Treatments & sessions
+- [ ] Create plan (e.g. 10 sessions) → record sessions → completed/remaining/progress % correct
+- [ ] Session notes (before/after, response, home exercise, next visit) save and show on plan + patient tab
+- [ ] Completing all planned sessions auto-marks plan Completed; missed session does not count as completed
+- [ ] Editing the final session to Completed also completes the plan; editing it back to Missed reopens the plan
+
+### Billing — package acceptance test (must match exactly)
+- [ ] In Services, create “10-Session Package” price NPR 5,000, sessions included 10
+- [ ] New invoice for patient with that package, initial payment NPR 2,000 (cash)
+- [ ] Invoice shows total 5,000 · paid 2,000 · **due 3,000** · status Partially Paid · receipt generated
+- [ ] Refresh/re-submit same invoice form → no duplicate invoice (token protection)
+- [ ] Receive another NPR 3,000 → status Paid, due 0, second receipt; overpayment attempt is rejected
+- [ ] Print invoice and receipt: clinic header, items, totals, due, footer, signature lines
+- [ ] Change package price in Services → old invoice amounts unchanged (historical snapshot)
+- [ ] Discount % and tax % calculate correctly (check one manual example)
+- [ ] Admin cancel/refund keeps payment history visible
+
+### Documents, expenses, staff
+- [ ] Upload JPG X-ray (large phone photo compresses toward ~300 KB) and a PDF report (test a 3 MB PDF too — upload limits are raised in .htaccess/.user.ini)
+- [ ] `.php`/`.exe` upload is rejected; >5 MB file is rejected with clear message
+- [ ] Preview/download work after login; copying the file URL without login does not expose it
+- [ ] Record expenses incl. Staff Salary linked to a staff member; monthly/category totals and net balance correct
+- [ ] Staff salary visible only to admin; “paid this month” updates after salary expense
+
+### Dashboard, reports, notifications, backup
+- [ ] Dashboard numbers match hand-counted data (patients, today's appts by status, collection, outstanding)
+- [ ] Reports: invoiced ≠ collected shown separately; date ranges, CSV exports open in Excel, print layout clean
+- [ ] Outstanding ageing list and service-wise revenue match invoices
+- [ ] Notification centre shows upcoming/cancelled appointments, pending payments, follow-ups; bell count matches
+- [ ] Backup downloads `.sql`; history row appears; **restore test**: import into a new empty DB,
+      point a copy of the app at it, log in and verify counts — only then trust backups
+- [ ] Activity log shows logins, patient/invoice/payment/backup actions, with no passwords
+
+### UI / devices
+- [ ] Light + dark mode toggle persists; sidebar collapses; mobile drawer opens/closes
+- [ ] Patient search in topbar works; tables scroll on phone; forms usable on mobile
+- [ ] Every button tested does something real (no dead controls)
+
+## Known limitations (by design, Phase 3/4)
+
+- No SMS/WhatsApp sending yet (needs official provider) — internal notifications only.
+- No patient portal / public online booking yet (`pending_approval` status is ready for it).
+- Single clinic active (clinic_id architecture ready); no subscription/tenant admin screens yet.
+- Backup is manual download; scheduled automated backups depend on production hosting.
+- Refund is a status + audit entry; money-out should also be recorded in Expenses.
