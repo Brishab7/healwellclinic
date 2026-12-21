@@ -20,6 +20,7 @@ INSERT INTO settings (clinic_id, setting_key, setting_value) VALUES
 (1, 'clinic_mobile', '+977-9856082233'),
 (1, 'clinic_email', 'healthhealwell@gmail.com'),
 (1, 'clinic_website', 'https://healwellhc.com'),
+(1, 'clinic_pan', ''),
 (1, 'consultation_fee', '600'),
 (1, 'currency', 'NPR'),
 (1, 'open_time', '08:00'),

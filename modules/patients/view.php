@@ -27,6 +27,7 @@ $pageActions = '<a class="btn btn-ghost" href="' . e(url('modules/appointments/f
     . (can('billing.manage') ? '<a class="btn btn-ghost" href="' . e(url('modules/billing/form.php?patient_id=' . $id)) . '">+ Invoice</a>' : '')
     . (can('treatments.manage') ? '<a class="btn btn-ghost" href="' . e(url('modules/treatments/form.php?patient_id=' . $id)) . '">+ Treatment plan</a>' : '')
     . (can('patients.manage') ? '<a class="btn btn-primary" href="' . e(url('modules/patients/form.php?id=' . $id)) . '">Edit</a>' : '')
+    . (can('patients.manage') ? '<a class="btn btn-ghost" target="_blank" href="' . e(url('modules/patients/card.php?id=' . $id)) . '">💳 Membership Card</a>' : '')
     . '<button class="btn btn-ghost no-print" type="button" data-print>Print profile</button>';
 include dirname(__DIR__, 2) . '/includes/header.php';
 ?>

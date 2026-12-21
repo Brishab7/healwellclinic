@@ -4,10 +4,10 @@ const today=()=>new Date().toISOString().slice(0,10);
 const offset=d=>{const x=new Date();x.setDate(x.getDate()+d);return x.toISOString().slice(0,10)};
 function seed(){return{
  patients:[
-  {id:1,name:'Demo Patient A',phone:'98XXXXXXXX',age:34,gender:'Male',condition:'Lower back pain (demo)'},
-  {id:2,name:'Demo Patient B',phone:'98XXXXXXXX',age:47,gender:'Female',condition:'Knee pain (demo)'},
-  {id:3,name:'Demo Patient C',phone:'98XXXXXXXX',age:26,gender:'Male',condition:'Sports injury (demo)'},
-  {id:4,name:'Demo Patient D',phone:'98XXXXXXXX',age:61,gender:'Female',condition:'Stroke rehab (demo)'}],
+  {id:1,name:'Demo Patient A',phone:'98XXXXXXXX',age:34,gender:'Male',condition:'Lower back pain (demo)',blood:'B+',emergency:'98XXXXXXXX',code:'HW-P-0001'},
+  {id:2,name:'Demo Patient B',phone:'98XXXXXXXX',age:47,gender:'Female',condition:'Knee pain (demo)',blood:'O+',emergency:'98XXXXXXXX',code:'HW-P-0002'},
+  {id:3,name:'Demo Patient C',phone:'98XXXXXXXX',age:26,gender:'Male',condition:'Sports injury (demo)',blood:'A+',emergency:'98XXXXXXXX',code:'HW-P-0003'},
+  {id:4,name:'Demo Patient D',phone:'98XXXXXXXX',age:61,gender:'Female',condition:'Stroke rehab (demo)',blood:'AB+',emergency:'98XXXXXXXX',code:'HW-P-0004'}],
  appointments:[
   {id:1,patientId:1,date:today(),time:'10:00',service:'Initial Consultation',status:'Confirmed'},
   {id:2,patientId:2,date:today(),time:'11:00',service:'Muscle Rehabilitation',status:'Confirmed'},
@@ -24,11 +24,13 @@ function seed(){return{
   {id:1,title:'Clinic supplies (demo)',amount:2500,date:today()},
   {id:2,title:'Electricity (demo)',amount:1800,date:offset(-2)}],
  staff:[{id:1,name:'Demo Admin',role:'Admin',phone:'98XXXXXXXX',active:'Yes'},{id:2,name:'Demo Doctor',role:'Doctor',phone:'98XXXXXXXX',active:'Yes'},{id:3,name:'Demo Receptionist',role:'Receptionist',phone:'98XXXXXXXX',active:'Yes'}],
- settings:{clinic:'HEALWELL Healthcare',address:'Malepatan, Pokhara-05, Nepal',phone:'+977-9856082233',fee:600}
+ settings:{clinic:'HEALWELL Healthcare',address:'Malepatan-5, Pokhara',phone:'9856082233',email:'carehealwell@gmail.com',pan:'624728412',fee:600}
 }}
 let db;try{db=JSON.parse(localStorage.getItem(KEY))||seed()}catch(e){db=seed()}
 let role=null,view='dashboard',query='';
 if(!db.staff){db.staff=seed().staff}
+db.settings={...seed().settings,...db.settings};
+db.patients.forEach((pt,i)=>{pt.code=pt.code||('HW-P-'+String(i+1).padStart(4,'0'));pt.blood=pt.blood||'—';pt.emergency=pt.emergency||'Not provided'});
 const PERMS={
  Admin:{views:['dashboard','patients','appointments','treatments','billing','expenses','reports','staff','settings'],label:'Admin / Owner',desc:'Full access — income, staff, settings, everything.'},
  Doctor:{views:['dashboard','patients','appointments','treatments'],label:'Doctor / Physio',desc:'Clinical only — today\'s patients, treatments, notes. No income, expenses or settings.'},
@@ -115,9 +117,9 @@ function patients(){
  if(role==='Doctor')return head('My Patients','Clinical profiles — condition, treatment and notes')+
   `<div class="grid-2">${list.map(p=>{const ts=db.treatments.filter(t=>t.patientId===p.id);return `<section class="card"><h2>${esc(p.name)}</h2><p>${p.age} · ${esc(p.gender)} · ${esc(p.phone)}</p><p><b>Condition:</b> ${esc(p.condition)}</p>${ts.map(t=>`<p>✚ ${esc(t.service)} — ${t.sessionsDone}/${t.sessionsTotal} sessions<br><span class="muted">${esc(t.note)}</span></p>`).join('')||'<p class="muted">No treatment plan yet.</p>'}<button class="btn btn-sm btn-teal" data-note="${p.id}">Add clinical note</button></section>`}).join('')||'<div class="empty-state">No patients.</div>'}</div>`;
  if(role==='Receptionist')return head('Patient Registration','Register and search patients — no clinical detail',`<button class="btn btn-primary" data-add="patient">+ Register patient</button>`)+
-  `<section class="card">${table(['Name','Phone','Age','Gender'],list.map(p=>[`<b>${esc(p.name)}</b>`,esc(p.phone),p.age,esc(p.gender)]))}</section>`;
+  `<section class="card">${table(['Name','Phone','Age','Gender',''],list.map(p=>[`<b>${esc(p.name)}</b>`,esc(p.phone),p.age,esc(p.gender),`<button class="btn btn-sm btn-teal" data-card="${p.id}">💳 Membership Card</button>`]))}</section>`;
  return head('Patients','Demo patients — fictional',`<button class="btn btn-primary" data-add="patient">+ Add patient</button>`)+
- `<section class="card">${table(['Name','Phone','Age','Gender','Condition',''],list.map(p=>[`<b>${esc(p.name)}</b>`,esc(p.phone),p.age,esc(p.gender),esc(p.condition),`<button class="btn btn-sm btn-danger" data-del-patient="${p.id}">Delete</button>`]))}</section>`}
+ `<section class="card">${table(['Name','Phone','Age','Gender','Condition',''],list.map(p=>[`<b>${esc(p.name)}</b>`,esc(p.phone),p.age,esc(p.gender),esc(p.condition),`<button class="btn btn-sm btn-teal" data-card="${p.id}">💳 Membership Card</button> <button class="btn btn-sm btn-danger" data-del-patient="${p.id}">Delete</button>`]))}</section>`}
 
 function appointments(){
  const rows=db.appointments.slice().sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
@@ -137,7 +139,7 @@ function treatments(){
 function billing(){
  const btn=role==='Admin'?`<button class="btn btn-primary" data-add="invoice">+ New invoice</button>`:'';
  return head('Billing',role==='Receptionist'?'Collect payments at front desk':'Invoices & partial payments',btn)+
- `<section class="card">${table(['#','Patient','Service','Total','Paid','Due','Status',''],db.invoices.map(i=>{const due=i.total-i.paid,st=due<=0?'Paid':i.paid>0?'Partial':'Unpaid';return['INV-'+i.id,pname(i.patientId),esc(i.service),money(i.total),money(i.paid),money(due),badge(st),due>0?`<button class="btn btn-sm btn-teal" data-pay="${i.id}">Collect payment</button>`:`<button class="btn btn-sm" data-print="${i.id}">Print</button>`]}))}</section>`}
+ `<section class="card">${table(['#','Patient','Service','Total','Paid','Due','Status',''],db.invoices.map(i=>{const due=i.total-i.paid,st=due<=0?'Paid':i.paid>0?'Partial':'Unpaid';return['INV-'+i.id,pname(i.patientId),esc(i.service),money(i.total),money(i.paid),money(due),badge(st),(due>0?`<button class="btn btn-sm btn-teal" data-pay="${i.id}">Collect payment</button> `:'')+`<button class="btn btn-sm" data-print="${i.id}">🖨 Print bill</button>`]}))}</section>`}
 
 function expenses(){
  return head('Expenses','Demo clinic expenses',`<button class="btn btn-primary" data-add="expense">+ Add expense</button>`)+
@@ -156,7 +158,7 @@ function staff(){
  `<section class="card">${table(['Name','Role','Phone','Active',''],db.staff.map(u=>[`<b>${esc(u.name)}</b>`,badge(u.role),esc(u.phone),esc(u.active),`<button class="btn btn-sm" data-toggle-staff="${u.id}">${u.active==='Yes'?'Deactivate':'Activate'}</button>`]))}</section>`}
 function settings(){
  return head('Settings','Demo clinic settings')+`<section class="card"><form id="settingsForm"><div class="form-grid">
- ${[['clinic','Clinic name'],['address','Address'],['phone','Phone'],['fee','Consultation fee (NPR)']].map(([k,l])=>`<div class="field"><label>${l}</label><input name="${k}" value="${esc(db.settings[k])}"></div>`).join('')}
+ ${[['clinic','Clinic name'],['address','Address'],['phone','Phone'],['email','Email (letterhead)'],['pan','PAN No. (letterhead)'],['fee','Consultation fee (NPR)']].map(([k,l])=>`<div class="field"><label>${l}</label><input name="${k}" value="${esc(db.settings[k])}"></div>`).join('')}
  </div><div class="form-actions"><button class="btn btn-primary">Save settings</button></div></form></section>`}
 function modal(title,fields,onSubmit){
  const bg=document.createElement('div');bg.className='modal-bg';
@@ -194,8 +196,122 @@ function bind(){
  on('[data-cycle-appt]',el=>{const a=db.appointments.find(x=>x.id==el.dataset.cycleAppt);a.status=a.status==='Pending'?'Confirmed':a.status==='Confirmed'?'Completed':'Pending';save();render()});
  on('[data-session]',el=>{if(!['Admin','Doctor'].includes(role)){toast('⛔ Clinical action — Doctor/Admin only');return}const t=db.treatments.find(x=>x.id==el.dataset.session);if(t.sessionsDone<t.sessionsTotal)t.sessionsDone++;save();render();toast('Session completed')});
  on('[data-pay]',el=>{if(!['Admin','Receptionist'].includes(role)){toast('⛔ Billing — Admin/Receptionist only');return}const i=db.invoices.find(x=>x.id==el.dataset.pay);const amt=prompt('Payment amount (due '+money(i.total-i.paid)+')',i.total-i.paid);if(amt&&+amt>0){i.paid=Math.min(i.total,i.paid+ +amt);save();render();toast('Payment recorded')}});
- on('[data-print]',el=>{const i=db.invoices.find(x=>x.id==el.dataset.print);const w=window.open('','_blank');w.document.write(`<h1>HEALWELL Invoice INV-${i.id}</h1><p>${esc(pname(i.patientId))} — ${esc(i.service)}</p><p>Total ${money(i.total)} · Paid ${money(i.paid)}</p><p>Demo invoice</p>`);w.document.close();w.print()});
+ on('[data-print]',el=>printBill(db.invoices.find(x=>x.id==el.dataset.print)));
+ on('[data-card]',el=>showCard(+el.dataset.card));
  const sf=document.getElementById('settingsForm');if(sf)sf.onsubmit=e=>{e.preventDefault();db.settings=Object.fromEntries(new FormData(sf));save();toast('Settings saved')};
  const ex=document.getElementById('exportBtn');if(ex)ex.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.download='healwell-demo-data.json';a.click()};
 }
+
+const HW_WAVE='<div class="hw-wave"><svg viewBox="0 0 800 74" preserveAspectRatio="none"><path d="M0 52 C220 78 430 6 800 34 L800 74 L0 74Z" fill="#0b5d3b"/><path d="M0 46 C230 72 440 0 800 27" fill="none" stroke="#12805a" stroke-width="4"/></svg></div>';
+function letterheadBill(i){
+ const pt=db.patients.find(x=>x.id===i.patientId)||{};
+ const due=i.total-i.paid;
+ return `<div class="hw-letterhead">
+ <img class="hw-watermark" src="assets/healwell-logo.svg" alt="">
+ <div class="hw-lh-head"><img class="hw-lh-logo" src="assets/healwell-logo.svg" alt="HealWell logo">
+ <div class="hw-lh-divider"></div>
+ <div class="hw-lh-title"><h1>HEALWELL</h1><p>HEALTHCARE PVT LTD</p></div>
+ <div class="hw-lh-contact"><div><b>⌖</b>${esc(db.settings.address)}</div><div><b>☎</b>${esc(db.settings.phone)}</div><div><b>✉</b>${esc(db.settings.email||'')}</div></div></div>
+ <div class="hw-lh-pan">Pan No.:- ${esc(db.settings.pan||'')}</div><div class="hw-lh-rule"></div>
+ <div class="hw-lh-meta"><div>Ref No.: <span>HW-INV-${i.id}</span></div><div>Date: <span>${esc(i.date)}</span></div></div>
+ <div class="hw-lh-body"><h2>INVOICE / BILL</h2>
+ <p><b>Patient:</b> ${esc(pt.name||pname(i.patientId))} &nbsp;·&nbsp; <b>Patient ID:</b> ${esc(pt.code||'—')} &nbsp;·&nbsp; <b>Phone:</b> ${esc(pt.phone||'—')}</p>
+ <table class="hw-bill-table"><thead><tr><th>#</th><th>Description</th><th>Amount</th></tr></thead>
+ <tbody><tr><td>1</td><td>${esc(i.service)}</td><td>${money(i.total)}</td></tr></tbody></table>
+ <div class="hw-bill-totals"><div><span>Subtotal</span><b>${money(i.total)}</b></div>
+ <div class="grand"><span>Total</span><span>${money(i.total)}</span></div>
+ <div><span>Paid</span><b>${money(i.paid)}</b></div>
+ <div><span>Balance due</span><b>${money(due)}</b></div></div>
+ <p style="margin-top:26px">Thank you for choosing HealWell. Please bring this bill on your next visit.</p>
+ <div class="hw-sign"><div>Patient signature</div><div>Authorized signature (HealWell)</div></div></div>
+ ${HW_WAVE}</div>`;
+}
+function doPrint(html,card){
+ let pa=document.getElementById('printArea');
+ if(!pa){pa=document.createElement('div');pa.id='printArea';document.body.appendChild(pa)}
+ pa.innerHTML=html;
+ let st=document.getElementById('printPageStyle');
+ if(!st){st=document.createElement('style');st.id='printPageStyle';document.head.appendChild(st)}
+ st.textContent=card?'@media print{@page{size:85.6mm 54mm;margin:0}}':'@media print{@page{size:A4;margin:0}}';
+ setTimeout(()=>window.print(),350);
+}
+function printBill(i){
+ const bg=document.createElement('div');bg.className='modal-bg';
+ bg.innerHTML=`<div class="modal" style="max-width:900px"><h2>Bill preview — HealWell letterhead</h2>
+ <div style="overflow:auto;max-height:68vh;background:#e9efec;padding:14px">${letterheadBill(i)}</div>
+ <div class="form-actions"><button class="btn btn-primary" id="pbPrint">🖨 Print / Save PDF</button><button class="btn btn-ghost" id="pbClose">Close</button></div></div>`;
+ document.body.appendChild(bg);
+ bg.querySelector('#pbClose').onclick=()=>bg.remove();
+ bg.onclick=e=>{if(e.target===bg)bg.remove()};
+ bg.querySelector('#pbPrint').onclick=()=>doPrint(letterheadBill(i),false);
+}
+function qrUrl(pt){return 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&margin=4&color=073d27&data='+encodeURIComponent('HEALWELL HEALTHCARE PVT LTD\nPatient: '+pt.name+'\nPatient ID: '+(pt.code||'')+'\nPhone: '+pt.phone+'\nMalepatan-5, Pokhara · '+db.settings.phone)}
+function memberCard(pt){
+ const initials=pt.name.split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();
+ return `<div class="member-card" id="memberCard">
+ <div class="mc-head"><div><b>HEALWELL</b><small>HEALTHCARE PVT LTD</small></div><div class="mc-med">MEMBERSHIP CARD</div></div>
+ <div class="mc-body"><div class="mc-photo">${pt.photo?`<img src="${esc(pt.photo)}" alt="">`:esc(initials)}</div>
+ <div><div class="mc-name">${esc(pt.name)}</div><div class="mc-id">Patient ID: ${esc(pt.code||'—')}</div>
+ <div class="mc-grid">
+ <div><label>AGE</label>${esc(pt.age)} years</div><div><label>GENDER</label>${esc(pt.gender)}</div><div><label>BLOOD GROUP</label>${esc(pt.blood||'—')}</div>
+ <div><label>PHONE</label>${esc(pt.phone)}</div><div><label>EMERGENCY</label>${esc(pt.emergency||'Not provided')}</div><div><label>ISSUED</label>${today()}</div>
+ </div></div>
+ <div class="mc-side"><div class="mc-chip"></div><img class="mc-qr" crossorigin="anonymous" src="${qrUrl(pt)}" alt="Patient QR"></div></div>
+ <div class="mc-foot"><svg viewBox="0 0 800 90" preserveAspectRatio="none"><path d="M0 58 C220 88 430 8 800 40 L800 90 L0 90Z" fill="#0b5d3b"/><path d="M0 50 C230 80 440 0 800 32" fill="none" stroke="#c9a227" stroke-width="5"/></svg>
+ <div class="mc-foot-text"><span>Malepatan-5, Pokhara</span><span>${esc(db.settings.phone)} · ${esc(db.settings.email||'')}</span></div></div></div>`;
+}
+function showCard(id){
+ if(!['Admin','Receptionist'].includes(role)){toast('⛔ Membership card — Receptionist/Admin only');return}
+ const pt=db.patients.find(x=>x.id===id);if(!pt)return;
+ const bg=document.createElement('div');bg.className='modal-bg';
+ bg.innerHTML=`<div class="modal" style="max-width:640px"><h2>Patient Membership Card</h2><p class="muted small">${esc(pt.name)} · prints at card size 85.6 × 54 mm</p>
+ <div style="background:#e9efec;padding:18px;border-radius:12px;overflow:auto">${memberCard(pt)}</div>
+ <div class="form-actions"><button class="btn btn-ghost" id="mcEdit">✎ Edit card details</button>
+ <button class="btn btn-ghost" id="mcDownload">⬇ Download image</button>
+ <button class="btn btn-ghost" id="mcClose">Close</button>
+ <button class="btn btn-primary" id="mcPrint">🖨 Print Card</button></div></div>`;
+ document.body.appendChild(bg);
+ bg.querySelector('#mcClose').onclick=()=>bg.remove();
+ bg.onclick=e=>{if(e.target===bg)bg.remove()};
+ bg.querySelector('#mcPrint').onclick=()=>doPrint(memberCard(pt),true);
+ bg.querySelector('#mcDownload').onclick=()=>downloadCard(pt);
+ bg.querySelector('#mcEdit').onclick=()=>{bg.remove();
+  modal('Edit card details',field('name','Full name','text','required',esc(pt.name))+field('phone','Phone','text','required',esc(pt.phone))+field('age','Age','number','required',pt.age)+`<div class="field"><label>Gender</label><select name="gender">${['Male','Female','Other'].map(g=>`<option ${pt.gender===g?'selected':''}>${g}</option>`).join('')}</select></div>`+field('blood','Blood group','text','',esc(pt.blood||''))+field('emergency','Emergency contact','text','',esc(pt.emergency||'')),
+  d=>{Object.assign(pt,d,{age:+d.age});toast('Card details updated');setTimeout(()=>showCard(id),50)});};
+}
+function downloadCard(pt){
+ const c=document.createElement('canvas');c.width=1012;c.height=638;const x=c.getContext('2d');
+ const rr=(a,b,w,h,r)=>{x.beginPath();x.roundRect(a,b,w,h,r)};
+ x.fillStyle='#fff';rr(0,0,1012,638,52);x.fill();x.save();rr(0,0,1012,638,52);x.clip();
+ const g=x.createLinearGradient(0,0,1012,0);g.addColorStop(0,'#073d27');g.addColorStop(.6,'#0b5d3b');g.addColorStop(1,'#12805a');
+ x.fillStyle=g;x.fillRect(0,0,1012,118);
+ x.fillStyle='#fff';x.font='800 40px Arial';x.fillText('HEALWELL',48,58);
+ x.fillStyle='#f2d98c';x.font='700 20px Arial';x.fillText('H E A L T H C A R E   P V T   L T D',48,92);
+ x.font='800 24px Arial';x.textAlign='right';x.fillText('MEMBERSHIP CARD',964,66);x.textAlign='left';
+ x.fillStyle='#e7f2ec';rr(48,150,210,260,22);x.fill();x.strokeStyle='#0b5d3b';x.lineWidth=4;rr(48,150,210,260,22);x.stroke();
+ x.fillStyle='#0b5d3b';x.font='800 84px Arial';x.textAlign='center';
+ x.fillText(pt.name.split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase(),153,310);x.textAlign='left';
+ x.fillStyle='#073d27';x.font='800 46px Arial';x.fillText(pt.name,292,198);
+ x.fillStyle='#0b5d3b';x.font='800 29px Arial';x.fillText('Patient ID: '+(pt.code||'—'),292,242);
+ const rows=[['AGE',pt.age+' years'],['GENDER',pt.gender],['BLOOD GROUP',pt.blood||'—'],['PHONE',pt.phone],['EMERGENCY',pt.emergency||'Not provided'],['ISSUED',today()]];
+ rows.forEach((r,i)=>{const cx=292+(i%3)*215,cy=300+Math.floor(i/3)*96;
+  x.fillStyle='#7a8a82';x.font='700 19px Arial';x.fillText(r[0],cx,cy);
+  x.fillStyle='#17352a';x.font='700 27px Arial';x.fillText(String(r[1]),cx,cy+36)});
+ const chip=x.createLinearGradient(830,150,960,240);chip.addColorStop(0,'#f2d98c');chip.addColorStop(1,'#c9a227');
+ x.fillStyle=chip;rr(842,150,122,90,18);x.fill();x.strokeStyle='#a8841c';x.lineWidth=3;rr(842,150,122,90,18);x.stroke();
+ x.beginPath();x.moveTo(842,195);x.lineTo(964,195);x.moveTo(903,150);x.lineTo(903,240);x.stroke();
+ const finish=()=>{x.fillStyle='#0b5d3b';x.beginPath();x.moveTo(0,560);
+  x.bezierCurveTo(280,620,540,500,1012,545);x.lineTo(1012,638);x.lineTo(0,638);x.closePath();x.fill();
+  x.strokeStyle='#c9a227';x.lineWidth=7;x.beginPath();x.moveTo(0,550);
+  x.bezierCurveTo(280,610,540,490,1012,535);x.stroke();
+  x.fillStyle='#fff';x.font='700 23px Arial';x.fillText('Malepatan-5, Pokhara',48,612);
+  x.textAlign='right';x.fillText(db.settings.phone+' · '+(db.settings.email||''),964,612);x.textAlign='left';x.restore();
+  const a=document.createElement('a');a.download='healwell-membership-card-'+(pt.code||pt.id)+'.png';
+  a.href=c.toDataURL('image/png');a.click();toast('Membership card image downloaded')};
+ const img=new Image();img.crossOrigin='anonymous';
+ img.onload=()=>{x.drawImage(img,842,262,122,122);finish()};
+ img.onerror=()=>finish();
+ img.src=qrUrl(pt);
+}
+
 render();
